@@ -1,0 +1,205 @@
+{
+  "entities": {
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global GypCraft configuration readable by signed-in retailers and writable only by admins.",
+      "type": "object",
+      "properties": {
+        "whatsappNumber": { "type": "string", "minLength": 8, "maxLength": 20, "pattern": "^[0-9+]+$" },
+        "businessName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "supportPhone": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["whatsappNumber", "businessName", "updatedAt"]
+    },
+    "CatalogProduct": {
+      "title": "CatalogProduct",
+      "description": "Global GypCraft wholesale product catalog item (11 fixed categories).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["Flower Vase", "Candle Jar", "Jewelry Box", "Gypsum Tray", "Gypsum Bowl"] },
+        "wholesalePrice": { "type": "number" },
+        "availableSupply": { "type": "number" },
+        "imagePath": { "type": "string", "minLength": 5, "maxLength": 255 },
+        "sortOrder": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "wholesalePrice", "availableSupply", "imagePath", "sortOrder", "active"]
+    },
+    "StoreAccount": {
+      "title": "StoreAccount",
+      "description": "Independent retail store account and aggregated stock/financial summary.",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "ownerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 24 },
+        "address": { "type": "string", "minLength": 3, "maxLength": 250 },
+        "paymentArrangement": { "type": "string", "enum": ["pay_after_sale", "partial_advance", "prepaid"] },
+        "outstandingDue": { "type": "number" },
+        "advanceBalance": { "type": "number" },
+        "totalStock": { "type": "number" },
+        "totalSupplied": { "type": "number" },
+        "totalSold": { "type": "number" },
+        "totalDamaged": { "type": "number" },
+        "totalSalesAmount": { "type": "number" },
+        "totalPaymentsReceived": { "type": "number" },
+        "whatsappNumber": { "type": "string", "minLength": 8, "maxLength": 20, "pattern": "^[0-9+]*$" },
+        "pinHash": { "type": "string", "maxLength": 128 },
+        "pinEnabled": { "type": "boolean" },
+        "fcmToken": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "storeId", "ownerUid", "storeName", "ownerName", "email", "phone", "address",
+        "paymentArrangement", "outstandingDue", "advanceBalance", "totalStock",
+        "totalSupplied", "totalSold", "totalDamaged", "totalSalesAmount",
+        "totalPaymentsReceived", "whatsappNumber", "pinHash", "pinEnabled",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "StoreInventoryItem": {
+      "title": "StoreInventoryItem",
+      "description": "Per-product stock ledger state inside an independent store.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currentStock": { "type": "number" },
+        "totalSupplied": { "type": "number" },
+        "totalSold": { "type": "number" },
+        "totalDamaged": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "storeId", "currentStock", "totalSupplied", "totalSold", "totalDamaged", "updatedAt"]
+    },
+    "StoreTransaction": {
+      "title": "StoreTransaction",
+      "description": "Immutable financial and stock ledger record for a store.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["supply", "sale", "damage", "payment", "due_adjustment"] },
+        "productId": { "type": "string", "maxLength": 64 },
+        "productName": { "type": "string", "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "dueDelta": { "type": "number" },
+        "advanceUsed": { "type": "number" },
+        "paymentArrangement": { "type": "string", "enum": ["pay_after_sale", "partial_advance", "prepaid"] },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "storeId", "type", "productId", "productName", "quantity", "unitPrice", "totalAmount", "dueDelta", "advanceUsed", "paymentArrangement", "note", "createdBy", "createdAt"]
+    },
+    "StorePayment": {
+      "title": "StorePayment",
+      "description": "Admin-confirmed payment received record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "previousDue": { "type": "number" },
+        "remainingDue": { "type": "number" },
+        "method": { "type": "string", "maxLength": 40 },
+        "reference": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 300 },
+        "confirmedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "storeId", "amount", "previousDue", "remainingDue", "method", "reference", "note", "confirmedBy", "createdAt"]
+    },
+    "RestockOrder": {
+      "title": "RestockOrder",
+      "description": "WhatsApp restock order draft logged by the store owner (does NOT alter stock).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "itemsSummary": { "type": "string", "minLength": 2, "maxLength": 1500 },
+        "totalUnits": { "type": "number" },
+        "estimatedTotal": { "type": "number" },
+        "status": { "type": "string", "enum": ["whatsapp_draft", "confirmed", "dispatched", "cancelled"] },
+        "whatsappNumber": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "storeId", "storeName", "itemsSummary", "totalUnits", "estimatedTotal", "status", "whatsappNumber", "createdAt"]
+    },
+    "StoreNotification": {
+      "title": "StoreNotification",
+      "description": "Store notification for supply, payments, due updates, orders, and announcements.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["supply", "payment", "due", "order", "announcement"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "storeId", "category", "title", "body", "read", "createdAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Future GypCraft Admin App role marker (managed strictly out-of-band).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "admin"] }
+      },
+      "required": ["uid", "role"]
+    }
+  },
+  "firestore": {
+    "/config/{docId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Global GypCraft business configuration."
+    },
+    "/catalog/{productId}": {
+      "schema": { "$ref": "#/entities/CatalogProduct" },
+      "description": "The 11 fixed GypCraft wholesale products."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Authorized GypCraft Admin accounts."
+    },
+    "/stores/{storeId}": {
+      "schema": { "$ref": "#/entities/StoreAccount" },
+      "description": "Individual store account and aggregated stock/due counters."
+    },
+    "/stores/{storeId}/inventory/{productId}": {
+      "schema": { "$ref": "#/entities/StoreInventoryItem" },
+      "description": "Independent inventory counts per product for a store."
+    },
+    "/stores/{storeId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/StoreTransaction" },
+      "description": "Immutable financial and stock ledger."
+    },
+    "/stores/{storeId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/StorePayment" },
+      "description": "Admin-confirmed payments received."
+    },
+    "/stores/{storeId}/restockOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/RestockOrder" },
+      "description": "WhatsApp restock order requests."
+    },
+    "/stores/{storeId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/StoreNotification" },
+      "description": "Store notifications."
+    }
+  }
+}

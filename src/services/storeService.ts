@@ -1,0 +1,639 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import {
+  DEFAULT_GYPCRAFT_WHATSAPP,
+  GYPCRAFT_CATALOG,
+  GYPCRAFT_WHATSAPP_NUMBER,
+} from '../constants/catalog';
+import {
+  calculateDamageImpact,
+  calculateSaleImpact,
+  generateIdempotencyKey,
+} from '../utils/ledger';
+import type {
+  CatalogProduct,
+  PaymentArrangement,
+  RestockOrder,
+  StoreAccount,
+  StoreInventoryItem,
+  StoreNotification,
+  StorePayment,
+  StoreTransaction,
+} from '../types/models';
+import { db, handleFirestoreError, OperationType } from './firebase';
+
+function toDate(value: unknown): Date {
+  if (value instanceof Timestamp) return value.toDate();
+  if (value instanceof Date) return value;
+  if (typeof value === 'string' || typeof value === 'number') return new Date(value);
+  return new Date();
+}
+
+function mapStoreDoc(data: Record<string, unknown>, fallbackId: string): StoreAccount {
+  return {
+    storeId: String(data.storeId ?? fallbackId),
+    ownerUid: String(data.ownerUid ?? fallbackId),
+    storeName: String(data.storeName ?? 'My Store'),
+    ownerName: String(data.ownerName ?? 'Store Owner'),
+    email: String(data.email ?? ''),
+    phone: String(data.phone ?? ''),
+    address: String(data.address ?? ''),
+    paymentArrangement: (data.paymentArrangement as PaymentArrangement) ?? 'pay_after_sale',
+    outstandingDue: Number(data.outstandingDue ?? 0),
+    advanceBalance: Number(data.advanceBalance ?? 0),
+    totalStock: Number(data.totalStock ?? 0),
+    totalSupplied: Number(data.totalSupplied ?? 0),
+    totalSold: Number(data.totalSold ?? 0),
+    totalDamaged: Number(data.totalDamaged ?? 0),
+    totalSalesAmount: Number(data.totalSalesAmount ?? 0),
+    totalPaymentsReceived: Number(data.totalPaymentsReceived ?? 0),
+    whatsappNumber: String(data.whatsappNumber ?? DEFAULT_GYPCRAFT_WHATSAPP),
+    pinHash: String(data.pinHash ?? ''),
+    pinEnabled: Boolean(data.pinEnabled ?? false),
+    fcmToken: typeof data.fcmToken === 'string' ? data.fcmToken : '',
+    createdAt: data.createdAt ? toDate(data.createdAt) : null,
+    updatedAt: data.updatedAt ? toDate(data.updatedAt) : null,
+  };
+}
+
+export async function initializeNewStoreAccount(params: {
+  uid: string;
+  storeName: string;
+  ownerName: string;
+  email: string;
+  phone: string;
+  address: string;
+}): Promise<StoreAccount> {
+  const storeRef = doc(db, 'stores', params.uid);
+  const path = `stores/${params.uid}`;
+
+  try {
+    const existing = await getDoc(storeRef);
+    if (existing.exists()) {
+      return mapStoreDoc(existing.data(), params.uid);
+    }
+
+    const batch = writeBatch(db);
+    batch.set(storeRef, {
+      storeId: params.uid,
+      ownerUid: params.uid,
+      storeName: params.storeName.trim().slice(0, 100),
+      ownerName: params.ownerName.trim().slice(0, 100),
+      email: params.email.trim().slice(0, 120),
+      phone: params.phone.trim().slice(0, 24),
+      address: params.address.trim().slice(0, 250),
+      paymentArrangement: 'pay_after_sale',
+      outstandingDue: 0,
+      advanceBalance: 0,
+      totalStock: 0,
+      totalSupplied: 0,
+      totalSold: 0,
+      totalDamaged: 0,
+      totalSalesAmount: 0,
+      totalPaymentsReceived: 0,
+      whatsappNumber: DEFAULT_GYPCRAFT_WHATSAPP,
+      pinHash: '',
+      pinEnabled: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    // Initialize the 11 independent product inventory docs at 0
+    for (const product of GYPCRAFT_CATALOG) {
+      const invRef = doc(db, 'stores', params.uid, 'inventory', product.id);
+      batch.set(invRef, {
+        productId: product.id,
+        storeId: params.uid,
+        currentStock: 0,
+        totalSupplied: 0,
+        totalSold: 0,
+        totalDamaged: 0,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+
+    return {
+      storeId: params.uid,
+      ownerUid: params.uid,
+      storeName: params.storeName.trim(),
+      ownerName: params.ownerName.trim(),
+      email: params.email.trim(),
+      phone: params.phone.trim(),
+      address: params.address.trim(),
+      paymentArrangement: 'pay_after_sale',
+      outstandingDue: 0,
+      advanceBalance: 0,
+      totalStock: 0,
+      totalSupplied: 0,
+      totalSold: 0,
+      totalDamaged: 0,
+      totalSalesAmount: 0,
+      totalPaymentsReceived: 0,
+      whatsappNumber: DEFAULT_GYPCRAFT_WHATSAPP,
+      pinHash: '',
+      pinEnabled: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchStoreAccount(uid: string): Promise<StoreAccount | null> {
+  const path = `stores/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'stores', uid));
+    if (!snap.exists()) return null;
+    return mapStoreDoc(snap.data(), uid);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function fetchCatalogWithFallback(): Promise<CatalogProduct[]> {
+  try {
+    const q = query(collection(db, 'catalog'), where('active', '==', true), limit(50));
+    const snap = await getDocs(q);
+    if (snap.empty) {
+      return [...GYPCRAFT_CATALOG];
+    }
+    const remoteMap = new Map<string, CatalogProduct>();
+    snap.forEach((docSnap) => {
+      const d = docSnap.data();
+      const base = GYPCRAFT_CATALOG.find((p) => p.id === docSnap.id);
+      if (base) {
+        remoteMap.set(docSnap.id, {
+          ...base,
+          wholesalePrice: Number(d.wholesalePrice ?? base.wholesalePrice),
+          availableSupply: Number(d.availableSupply ?? base.availableSupply),
+          active: Boolean(d.active ?? true),
+          updatedAt: d.updatedAt ? toDate(d.updatedAt) : null,
+        });
+      }
+    });
+    return GYPCRAFT_CATALOG.map((base) => remoteMap.get(base.id) ?? base);
+  } catch {
+    return [...GYPCRAFT_CATALOG];
+  }
+}
+
+export async function fetchGlobalWhatsappNumber(): Promise<string> {
+  return GYPCRAFT_WHATSAPP_NUMBER;
+}
+
+export function subscribeStoreData(
+  storeId: string,
+  callbacks: {
+    onStore: (store: StoreAccount | null) => void;
+    onInventory: (items: StoreInventoryItem[]) => void;
+    onTransactions: (items: StoreTransaction[]) => void;
+    onPayments: (items: StorePayment[]) => void;
+    onNotifications: (items: StoreNotification[]) => void;
+    onOrders: (items: RestockOrder[]) => void;
+  }
+): () => void {
+  const unsubs: Unsubscribe[] = [];
+
+  const storePath = `stores/${storeId}`;
+  unsubs.push(
+    onSnapshot(
+      doc(db, 'stores', storeId),
+      (snap) => {
+        callbacks.onStore(snap.exists() ? mapStoreDoc(snap.data(), storeId) : null);
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, storePath)
+    )
+  );
+
+  const invPath = `stores/${storeId}/inventory`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, invPath), where('storeId', '==', storeId), limit(30)),
+      (snap) => {
+        const items: StoreInventoryItem[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            productId: String(data.productId ?? d.id),
+            storeId: String(data.storeId ?? storeId),
+            currentStock: Number(data.currentStock ?? 0),
+            totalSupplied: Number(data.totalSupplied ?? 0),
+            totalSold: Number(data.totalSold ?? 0),
+            totalDamaged: Number(data.totalDamaged ?? 0),
+            updatedAt: data.updatedAt ? toDate(data.updatedAt) : null,
+          };
+        });
+        callbacks.onInventory(items);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, invPath)
+    )
+  );
+
+  const txPath = `stores/${storeId}/transactions`;
+  unsubs.push(
+    onSnapshot(
+      query(
+        collection(db, txPath),
+        where('storeId', '==', storeId),
+        orderBy('createdAt', 'desc'),
+        limit(120)
+      ),
+      (snap) => {
+        const items: StoreTransaction[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: String(data.id ?? d.id),
+            storeId: String(data.storeId ?? storeId),
+            type: data.type as StoreTransaction['type'],
+            productId: String(data.productId ?? ''),
+            productName: String(data.productName ?? ''),
+            quantity: Number(data.quantity ?? 0),
+            unitPrice: Number(data.unitPrice ?? 0),
+            totalAmount: Number(data.totalAmount ?? 0),
+            dueDelta: Number(data.dueDelta ?? 0),
+            advanceUsed: Number(data.advanceUsed ?? 0),
+            paymentArrangement: (data.paymentArrangement as PaymentArrangement) ?? 'pay_after_sale',
+            note: String(data.note ?? ''),
+            createdBy: String(data.createdBy ?? ''),
+            createdAt: toDate(data.createdAt),
+          };
+        });
+        callbacks.onTransactions(items);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, txPath)
+    )
+  );
+
+  const payPath = `stores/${storeId}/payments`;
+  unsubs.push(
+    onSnapshot(
+      query(
+        collection(db, payPath),
+        where('storeId', '==', storeId),
+        orderBy('createdAt', 'desc'),
+        limit(50)
+      ),
+      (snap) => {
+        const items: StorePayment[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: String(data.id ?? d.id),
+            storeId: String(data.storeId ?? storeId),
+            amount: Number(data.amount ?? 0),
+            previousDue: Number(data.previousDue ?? 0),
+            remainingDue: Number(data.remainingDue ?? 0),
+            method: String(data.method ?? ''),
+            reference: String(data.reference ?? ''),
+            note: String(data.note ?? ''),
+            confirmedBy: String(data.confirmedBy ?? ''),
+            createdAt: toDate(data.createdAt),
+          };
+        });
+        callbacks.onPayments(items);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, payPath)
+    )
+  );
+
+  const notifPath = `stores/${storeId}/notifications`;
+  unsubs.push(
+    onSnapshot(
+      query(
+        collection(db, notifPath),
+        where('storeId', '==', storeId),
+        orderBy('createdAt', 'desc'),
+        limit(50)
+      ),
+      (snap) => {
+        const items: StoreNotification[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: String(data.id ?? d.id),
+            storeId: String(data.storeId ?? storeId),
+            category: (data.category as StoreNotification['category']) ?? 'announcement',
+            title: String(data.title ?? ''),
+            body: String(data.body ?? ''),
+            read: Boolean(data.read ?? false),
+            createdAt: toDate(data.createdAt),
+          };
+        });
+        callbacks.onNotifications(items);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, notifPath)
+    )
+  );
+
+  const orderPath = `stores/${storeId}/restockOrders`;
+  unsubs.push(
+    onSnapshot(
+      query(
+        collection(db, orderPath),
+        where('storeId', '==', storeId),
+        orderBy('createdAt', 'desc'),
+        limit(30)
+      ),
+      (snap) => {
+        const items: RestockOrder[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: String(data.id ?? d.id),
+            storeId: String(data.storeId ?? storeId),
+            storeName: String(data.storeName ?? ''),
+            itemsSummary: String(data.itemsSummary ?? ''),
+            totalUnits: Number(data.totalUnits ?? 0),
+            estimatedTotal: Number(data.estimatedTotal ?? 0),
+            status: (data.status as RestockOrder['status']) ?? 'whatsapp_draft',
+            whatsappNumber: String(data.whatsappNumber ?? ''),
+            createdAt: toDate(data.createdAt),
+          };
+        });
+        callbacks.onOrders(items);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, orderPath)
+    )
+  );
+
+  return () => {
+    for (const unsub of unsubs) unsub();
+  };
+}
+
+export async function recordSaleTransaction(params: {
+  storeId: string;
+  product: CatalogProduct;
+  quantity: number;
+  idempotencyKey?: string;
+}): Promise<{ txId: string; totalAmount: number; dueDelta: number; advanceUsed: number }> {
+  const txId = params.idempotencyKey ?? generateIdempotencyKey('sale');
+  const storeRef = doc(db, 'stores', params.storeId);
+  const invRef = doc(db, 'stores', params.storeId, 'inventory', params.product.id);
+  const txRef = doc(db, 'stores', params.storeId, 'transactions', txId);
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const storeSnap = await tx.get(storeRef);
+      const invSnap = await tx.get(invRef);
+      const dupSnap = await tx.get(txRef);
+
+      if (dupSnap.exists()) {
+        throw new Error('This sale was already submitted.');
+      }
+      if (!storeSnap.exists()) {
+        throw new Error('Store account not found.');
+      }
+      if (!invSnap.exists()) {
+        throw new Error('No stock record found for this product yet.');
+      }
+
+      const storeData = storeSnap.data();
+      const invData = invSnap.data();
+
+      const calc = calculateSaleImpact({
+        quantity: params.quantity,
+        unitPrice: params.product.wholesalePrice,
+        availableStock: Number(invData.currentStock ?? 0),
+        paymentArrangement: (storeData.paymentArrangement as PaymentArrangement) ?? 'pay_after_sale',
+        currentOutstandingDue: Number(storeData.outstandingDue ?? 0),
+        currentAdvanceBalance: Number(storeData.advanceBalance ?? 0),
+      });
+
+      if (!calc.ok) {
+        throw new Error(calc.error ?? 'Unable to record sale.');
+      }
+
+      tx.update(invRef, {
+        currentStock: calc.newStock,
+        totalSold: Number(invData.totalSold ?? 0) + params.quantity,
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.update(storeRef, {
+        totalStock: Math.max(0, Number(storeData.totalStock ?? 0) - params.quantity),
+        totalSold: Number(storeData.totalSold ?? 0) + params.quantity,
+        totalSalesAmount: Number(storeData.totalSalesAmount ?? 0) + calc.totalAmount,
+        outstandingDue: calc.newOutstandingDue,
+        advanceBalance: calc.newAdvanceBalance,
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(txRef, {
+        id: txId,
+        storeId: params.storeId,
+        type: 'sale',
+        productId: params.product.id,
+        productName: params.product.name.slice(0, 120),
+        quantity: params.quantity,
+        unitPrice: params.product.wholesalePrice,
+        totalAmount: calc.totalAmount,
+        dueDelta: calc.dueDelta,
+        advanceUsed: calc.advanceUsed,
+        paymentArrangement: (storeData.paymentArrangement as PaymentArrangement) ?? 'pay_after_sale',
+        note: '',
+        createdBy: params.storeId,
+        createdAt: serverTimestamp(),
+      });
+
+      return {
+        txId,
+        totalAmount: calc.totalAmount,
+        dueDelta: calc.dueDelta,
+        advanceUsed: calc.advanceUsed,
+      };
+    });
+  } catch (error) {
+    if (error instanceof Error && (error.message.includes('already submitted') || error.message.includes('Only ') || error.message.includes('No stock'))) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `stores/${params.storeId}/transactions/${txId}`);
+  }
+}
+
+export async function recordDamageTransaction(params: {
+  storeId: string;
+  product: CatalogProduct;
+  quantity: number;
+  note: string;
+  idempotencyKey?: string;
+}): Promise<{ txId: string }> {
+  const txId = params.idempotencyKey ?? generateIdempotencyKey('dmg');
+  const storeRef = doc(db, 'stores', params.storeId);
+  const invRef = doc(db, 'stores', params.storeId, 'inventory', params.product.id);
+  const txRef = doc(db, 'stores', params.storeId, 'transactions', txId);
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const storeSnap = await tx.get(storeRef);
+      const invSnap = await tx.get(invRef);
+      const dupSnap = await tx.get(txRef);
+
+      if (dupSnap.exists()) {
+        throw new Error('This damaged report was already submitted.');
+      }
+      if (!storeSnap.exists()) {
+        throw new Error('Store account not found.');
+      }
+      if (!invSnap.exists()) {
+        throw new Error('No stock record found for this product yet.');
+      }
+
+      const storeData = storeSnap.data();
+      const invData = invSnap.data();
+
+      const calc = calculateDamageImpact(
+        params.quantity,
+        Number(invData.currentStock ?? 0),
+        Number(invData.totalDamaged ?? 0)
+      );
+
+      if (!calc.ok) {
+        throw new Error(calc.error ?? 'Unable to report damaged stock.');
+      }
+
+      tx.update(invRef, {
+        currentStock: calc.newStock,
+        totalDamaged: calc.newTotalDamaged,
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.update(storeRef, {
+        totalStock: Math.max(0, Number(storeData.totalStock ?? 0) - params.quantity),
+        totalDamaged: Number(storeData.totalDamaged ?? 0) + params.quantity,
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(txRef, {
+        id: txId,
+        storeId: params.storeId,
+        type: 'damage',
+        productId: params.product.id,
+        productName: params.product.name.slice(0, 120),
+        quantity: params.quantity,
+        unitPrice: params.product.wholesalePrice,
+        totalAmount: 0,
+        dueDelta: 0,
+        advanceUsed: 0,
+        paymentArrangement: (storeData.paymentArrangement as PaymentArrangement) ?? 'pay_after_sale',
+        note: params.note.trim().slice(0, 300),
+        createdBy: params.storeId,
+        createdAt: serverTimestamp(),
+      });
+
+      return { txId };
+    });
+  } catch (error) {
+    if (error instanceof Error && (error.message.includes('already submitted') || error.message.includes('Only ') || error.message.includes('No stock'))) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `stores/${params.storeId}/transactions/${txId}`);
+  }
+}
+
+export async function logRestockOrderDraft(params: {
+  storeId: string;
+  storeName: string;
+  itemsSummary: string;
+  totalUnits: number;
+  estimatedTotal: number;
+}): Promise<string> {
+  const orderId = generateIdempotencyKey('ord');
+  const path = `stores/${params.storeId}/restockOrders/${orderId}`;
+  try {
+    await setDoc(doc(db, path), {
+      id: orderId,
+      storeId: params.storeId,
+      storeName: params.storeName.trim().slice(0, 100),
+      itemsSummary: params.itemsSummary.slice(0, 1500),
+      totalUnits: params.totalUnits,
+      estimatedTotal: Math.round(params.estimatedTotal),
+      status: 'whatsapp_draft',
+      whatsappNumber: GYPCRAFT_WHATSAPP_NUMBER,
+      createdAt: serverTimestamp(),
+    });
+    return orderId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateStoreProfile(
+  storeId: string,
+  updates: {
+    storeName: string;
+    ownerName: string;
+    phone: string;
+    address: string;
+  }
+): Promise<void> {
+  const path = `stores/${storeId}`;
+  try {
+    await updateDoc(doc(db, path), {
+      storeName: updates.storeName.trim().slice(0, 100),
+      ownerName: updates.ownerName.trim().slice(0, 100),
+      phone: updates.phone.trim().slice(0, 24),
+      address: updates.address.trim().slice(0, 250),
+      whatsappNumber: GYPCRAFT_WHATSAPP_NUMBER,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateStorePin(
+  storeId: string,
+  pinHash: string,
+  pinEnabled: boolean
+): Promise<void> {
+  const path = `stores/${storeId}`;
+  try {
+    await updateDoc(doc(db, path), {
+      pinHash,
+      pinEnabled,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateStoreFcmToken(storeId: string, token: string): Promise<void> {
+  const path = `stores/${storeId}`;
+  try {
+    await updateDoc(doc(db, path), {
+      fcmToken: token.slice(0, 512),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function markNotificationRead(
+  storeId: string,
+  notificationId: string
+): Promise<void> {
+  const path = `stores/${storeId}/notifications/${notificationId}`;
+  try {
+    await updateDoc(doc(db, path), { read: true });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}

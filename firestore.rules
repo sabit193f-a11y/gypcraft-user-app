@@ -1,0 +1,379 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ─── Primitive Helpers ─────────────────────────────────────────────────
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonEmptyString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNonNegativeNumber(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    function isPositiveInt(val) {
+      return val is int && val > 0 && val <= 100000;
+    }
+
+    function isValidArrangement(val) {
+      return val in ['pay_after_sale', 'partial_advance', 'prepaid'];
+    }
+
+    // Future Admin App role check (strictly backed by /admins/{uid}, never client claims)
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isStoreOwner(storeId) {
+      return isSignedIn() && request.auth.uid == storeId;
+    }
+
+    // ─── Entity Validation Blueprints ──────────────────────────────────────
+    function isValidStoreCreate(data, storeId) {
+      return data.keys().hasAll([
+          'storeId', 'ownerUid', 'storeName', 'ownerName', 'email', 'phone', 'address',
+          'paymentArrangement', 'outstandingDue', 'advanceBalance', 'totalStock',
+          'totalSupplied', 'totalSold', 'totalDamaged', 'totalSalesAmount',
+          'totalPaymentsReceived', 'whatsappNumber', 'pinHash', 'pinEnabled',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'storeId', 'ownerUid', 'storeName', 'ownerName', 'email', 'phone', 'address',
+          'paymentArrangement', 'outstandingDue', 'advanceBalance', 'totalStock',
+          'totalSupplied', 'totalSold', 'totalDamaged', 'totalSalesAmount',
+          'totalPaymentsReceived', 'whatsappNumber', 'pinHash', 'pinEnabled', 'fcmToken',
+          'createdAt', 'updatedAt'
+        ])
+        && data.storeId == storeId
+        && data.ownerUid == request.auth.uid
+        && isNonEmptyString(data.storeName, 2, 100)
+        && isNonEmptyString(data.ownerName, 2, 100)
+        && isNonEmptyString(data.email, 5, 120)
+        && isNonEmptyString(data.phone, 6, 24)
+        && isNonEmptyString(data.address, 3, 250)
+        && isValidArrangement(data.paymentArrangement)
+        && data.paymentArrangement == 'pay_after_sale'
+        && data.outstandingDue == 0
+        && data.advanceBalance == 0
+        && data.totalStock == 0
+        && data.totalSupplied == 0
+        && data.totalSold == 0
+        && data.totalDamaged == 0
+        && data.totalSalesAmount == 0
+        && data.totalPaymentsReceived == 0
+        && data.whatsappNumber is string && data.whatsappNumber.size() >= 8 && data.whatsappNumber.size() <= 20
+        && data.pinHash is string && data.pinHash.size() <= 128
+        && data.pinEnabled is bool
+        && (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 512))
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidStoreData(data) {
+      return isValidId(data.storeId)
+        && isValidId(data.ownerUid)
+        && isNonEmptyString(data.storeName, 2, 100)
+        && isNonEmptyString(data.ownerName, 2, 100)
+        && isNonEmptyString(data.email, 5, 120)
+        && isNonEmptyString(data.phone, 6, 24)
+        && isNonEmptyString(data.address, 3, 250)
+        && isValidArrangement(data.paymentArrangement)
+        && isNonNegativeNumber(data.outstandingDue)
+        && isNonNegativeNumber(data.advanceBalance)
+        && isNonNegativeNumber(data.totalStock)
+        && isNonNegativeNumber(data.totalSupplied)
+        && isNonNegativeNumber(data.totalSold)
+        && isNonNegativeNumber(data.totalDamaged)
+        && isNonNegativeNumber(data.totalSalesAmount)
+        && isNonNegativeNumber(data.totalPaymentsReceived)
+        && data.whatsappNumber is string && data.whatsappNumber.size() >= 8 && data.whatsappNumber.size() <= 20
+        && data.pinHash is string && data.pinHash.size() <= 128
+        && data.pinEnabled is bool
+        && (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 512));
+    }
+
+    function isValidInventoryData(data, storeId, productId) {
+      return data.keys().hasAll([
+          'productId', 'storeId', 'currentStock', 'totalSupplied', 'totalSold', 'totalDamaged', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'productId', 'storeId', 'currentStock', 'totalSupplied', 'totalSold', 'totalDamaged', 'updatedAt'
+        ])
+        && data.productId == productId
+        && data.storeId == storeId
+        && isNonNegativeNumber(data.currentStock)
+        && isNonNegativeNumber(data.totalSupplied)
+        && isNonNegativeNumber(data.totalSold)
+        && isNonNegativeNumber(data.totalDamaged);
+    }
+
+    function isValidTransactionData(data, storeId, txId) {
+      return data.keys().hasAll([
+          'id', 'storeId', 'type', 'productId', 'productName', 'quantity',
+          'unitPrice', 'totalAmount', 'dueDelta', 'advanceUsed',
+          'paymentArrangement', 'note', 'createdBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'storeId', 'type', 'productId', 'productName', 'quantity',
+          'unitPrice', 'totalAmount', 'dueDelta', 'advanceUsed',
+          'paymentArrangement', 'note', 'createdBy', 'createdAt'
+        ])
+        && data.id == txId
+        && data.storeId == storeId
+        && data.type in ['supply', 'sale', 'damage', 'payment', 'due_adjustment']
+        && data.productId is string && data.productId.size() <= 64
+        && data.productName is string && data.productName.size() <= 120
+        && isNonNegativeNumber(data.quantity)
+        && isNonNegativeNumber(data.unitPrice)
+        && isNonNegativeNumber(data.totalAmount)
+        && (data.dueDelta is int || data.dueDelta is float)
+        && isNonNegativeNumber(data.advanceUsed)
+        && isValidArrangement(data.paymentArrangement)
+        && data.note is string && data.note.size() <= 300
+        && isNonEmptyString(data.createdBy, 1, 128);
+    }
+
+    function isValidRestockOrderData(data, storeId, orderId) {
+      return data.keys().hasAll([
+          'id', 'storeId', 'storeName', 'itemsSummary', 'totalUnits',
+          'estimatedTotal', 'status', 'whatsappNumber', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'storeId', 'storeName', 'itemsSummary', 'totalUnits',
+          'estimatedTotal', 'status', 'whatsappNumber', 'createdAt'
+        ])
+        && data.id == orderId
+        && data.storeId == storeId
+        && isNonEmptyString(data.storeName, 2, 100)
+        && isNonEmptyString(data.itemsSummary, 2, 1500)
+        && isPositiveInt(data.totalUnits)
+        && isNonNegativeNumber(data.estimatedTotal)
+        && data.status in ['whatsapp_draft', 'confirmed', 'dispatched', 'cancelled']
+        && data.whatsappNumber is string && data.whatsappNumber.size() >= 8 && data.whatsappNumber.size() <= 20;
+    }
+
+    function isValidNotificationData(data, storeId, notificationId) {
+      return data.keys().hasAll([
+          'id', 'storeId', 'category', 'title', 'body', 'read', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'storeId', 'category', 'title', 'body', 'read', 'createdAt'
+        ])
+        && data.id == notificationId
+        && data.storeId == storeId
+        && data.category in ['supply', 'payment', 'due', 'order', 'announcement']
+        && isNonEmptyString(data.title, 2, 120)
+        && isNonEmptyString(data.body, 2, 500)
+        && data.read is bool;
+    }
+
+    // ─── Global Config & Catalog ───────────────────────────────────────────
+    match /config/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow list: if false;
+      allow write: if isAdmin() && isValidId(docId);
+    }
+
+    match /catalog/{productId} {
+      allow get: if isSignedIn() && isValidId(productId);
+      allow list: if isSignedIn() && resource.data.active == true;
+      allow write: if isAdmin() && isValidId(productId);
+    }
+
+    // Admin registry is strictly read-only for the authenticated user checking their own status
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && request.auth.uid == adminUid;
+      allow list, create, update, delete: if false;
+    }
+
+    // ─── Multi-Store Root ──────────────────────────────────────────────────
+    match /stores/{storeId} {
+      allow get: if isValidId(storeId) && (isStoreOwner(storeId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(storeId)
+        && isStoreOwner(storeId)
+        && isValidStoreCreate(incoming(), storeId);
+
+      allow update: if isValidId(storeId) && isValidStoreData(incoming()) && (
+        isAdmin() || (
+          isStoreOwner(storeId)
+          && incoming().storeId == existing().storeId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Edit profile, PIN, WhatsApp config, or FCM token
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'storeName', 'ownerName', 'phone', 'address',
+              'whatsappNumber', 'pinHash', 'pinEnabled', 'fcmToken', 'updatedAt'
+            ])
+            ||
+            // Action 2: Atomic sale or damaged stock counter update (cannot reduce due or increase stock/supply)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'totalStock', 'totalSold', 'totalDamaged', 'totalSalesAmount',
+                'outstandingDue', 'advanceBalance', 'updatedAt'
+              ])
+              && incoming().totalStock < existing().totalStock
+              && incoming().totalSold >= existing().totalSold
+              && incoming().totalDamaged >= existing().totalDamaged
+              && incoming().totalSalesAmount >= existing().totalSalesAmount
+              && incoming().outstandingDue >= existing().outstandingDue
+              && incoming().advanceBalance <= existing().advanceBalance
+              && (
+                existing().paymentArrangement != 'prepaid'
+                || incoming().outstandingDue == existing().outstandingDue
+              )
+            )
+          )
+        )
+      );
+
+      allow delete: if false;
+
+      // ─── Independent Inventory Subcollection ─────────────────────────────
+      match /inventory/{productId} {
+        allow get: if isValidId(storeId) && isValidId(productId) && (isStoreOwner(storeId) || isAdmin());
+        allow list: if (isStoreOwner(storeId) || isAdmin()) && resource.data.storeId == storeId;
+
+        allow create: if isValidId(storeId) && isValidId(productId)
+          && isValidInventoryData(incoming(), storeId, productId)
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() || (
+              isStoreOwner(storeId)
+              && incoming().currentStock == 0
+              && incoming().totalSupplied == 0
+              && incoming().totalSold == 0
+              && incoming().totalDamaged == 0
+            )
+          );
+
+        allow update: if isValidId(storeId) && isValidId(productId)
+          && isValidInventoryData(incoming(), storeId, productId)
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() || (
+              // Store owner can ONLY decrease stock via sale or damage — NEVER increase stock or totalSupplied
+              isStoreOwner(storeId)
+              && incoming().storeId == existing().storeId
+              && incoming().productId == existing().productId
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'currentStock', 'totalSold', 'totalDamaged', 'updatedAt'
+              ])
+              && incoming().currentStock < existing().currentStock
+              && incoming().totalSupplied == existing().totalSupplied
+              && (
+                (incoming().totalSold > existing().totalSold && incoming().totalDamaged == existing().totalDamaged)
+                ||
+                (incoming().totalDamaged > existing().totalDamaged && incoming().totalSold == existing().totalSold)
+              )
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // ─── Immutable Financial & Stock Ledger ──────────────────────────────
+      match /transactions/{transactionId} {
+        allow get: if isValidId(storeId) && isValidId(transactionId) && (isStoreOwner(storeId) || isAdmin());
+        allow list: if (isStoreOwner(storeId) || isAdmin()) && resource.data.storeId == storeId;
+
+        allow create: if isValidId(storeId) && isValidId(transactionId)
+          && isValidTransactionData(incoming(), storeId, transactionId)
+          && incoming().createdAt == request.time
+          && (
+            isAdmin() || (
+              isStoreOwner(storeId)
+              && incoming().createdBy == request.auth.uid
+              && isPositiveInt(incoming().quantity)
+              && incoming().productId.size() >= 2
+              && (
+                (
+                  incoming().type == 'sale'
+                  && incoming().unitPrice == get(/databases/$(database)/documents/catalog/$(incoming().productId)).data.wholesalePrice
+                  && incoming().totalAmount == incoming().quantity * incoming().unitPrice
+                  && incoming().paymentArrangement == get(/databases/$(database)/documents/stores/$(storeId)).data.paymentArrangement
+                  && incoming().dueDelta >= 0
+                  && (
+                    incoming().paymentArrangement != 'prepaid'
+                    || (incoming().dueDelta == 0 && incoming().advanceUsed == 0)
+                  )
+                )
+                ||
+                (
+                  incoming().type == 'damage'
+                  && incoming().totalAmount == 0
+                  && incoming().dueDelta == 0
+                  && incoming().advanceUsed == 0
+                )
+              )
+            )
+          );
+
+        // Immutable financial ledger — store owners can never edit or delete transactions
+        allow update, delete: if isAdmin();
+      }
+
+      // ─── Admin-Confirmed Payments (Read-Only for Store Owners) ───────────
+      match /payments/{paymentId} {
+        allow get: if isValidId(storeId) && isValidId(paymentId) && (isStoreOwner(storeId) || isAdmin());
+        allow list: if (isStoreOwner(storeId) || isAdmin()) && resource.data.storeId == storeId;
+        allow create, update, delete: if isAdmin() && isValidId(storeId) && isValidId(paymentId);
+      }
+
+      // ─── WhatsApp Restock Orders (Never Modifies Stock) ───────────────────
+      match /restockOrders/{orderId} {
+        allow get: if isValidId(storeId) && isValidId(orderId) && (isStoreOwner(storeId) || isAdmin());
+        allow list: if (isStoreOwner(storeId) || isAdmin()) && resource.data.storeId == storeId;
+
+        allow create: if isValidId(storeId) && isValidId(orderId)
+          && isValidRestockOrderData(incoming(), storeId, orderId)
+          && incoming().createdAt == request.time
+          && (isAdmin() || (isStoreOwner(storeId) && incoming().status == 'whatsapp_draft'));
+
+        allow update, delete: if isAdmin() && isValidId(storeId) && isValidId(orderId);
+      }
+
+      // ─── Notifications (Store Owner Can Only Mark Read) ──────────────────
+      match /notifications/{notificationId} {
+        allow get: if isValidId(storeId) && isValidId(notificationId) && (isStoreOwner(storeId) || isAdmin());
+        allow list: if (isStoreOwner(storeId) || isAdmin()) && resource.data.storeId == storeId;
+
+        allow update: if isValidId(storeId) && isValidId(notificationId)
+          && isValidNotificationData(incoming(), storeId, notificationId)
+          && (
+            isAdmin() || (
+              isStoreOwner(storeId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+            )
+          );
+
+        allow create, delete: if isAdmin() && isValidId(storeId) && isValidId(notificationId);
+      }
+    }
+  }
+}

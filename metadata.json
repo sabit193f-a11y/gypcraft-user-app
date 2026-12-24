@@ -1,0 +1,6 @@
+{
+  "name": "GypCraft Store Owner",
+  "description": "Mobile-first wholesale inventory, sales, due ledger, and WhatsApp restock ordering app for GypCraft retail store owners.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

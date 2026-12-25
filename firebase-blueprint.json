@@ -162,6 +162,18 @@
         "role": { "type": "string", "enum": ["super_admin", "admin"] }
       },
       "required": ["uid", "role"]
+    },
+    "RevokedUser": {
+      "title": "RevokedUser",
+      "description": "Admin-managed revocation record blocking deleted, disabled, or suspended accounts immediately, including unexpired ID tokens.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": { "type": "string", "enum": ["deleted", "disabled", "suspended", "security_revocation"] },
+        "revokedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "revokedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "reason", "revokedBy", "revokedAt"]
     }
   },
   "firestore": {
@@ -176,6 +188,10 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminMember" },
       "description": "Authorized GypCraft Admin accounts."
+    },
+    "/revokedUsers/{uid}": {
+      "schema": { "$ref": "#/entities/RevokedUser" },
+      "description": "Admin-managed revocation list blocking deleted or disabled accounts immediately."
     },
     "/stores/{storeId}": {
       "schema": { "$ref": "#/entities/StoreAccount" },

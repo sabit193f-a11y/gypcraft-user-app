@@ -41,13 +41,23 @@ service cloud.firestore {
       return val in ['pay_after_sale', 'partial_advance', 'prepaid'];
     }
 
+    // Blocks deleted, disabled, or suspended accounts immediately (even with unexpired ID tokens)
+    function isNotRevoked() {
+      return request.auth != null
+        && !exists(/databases/$(database)/documents/revokedUsers/$(request.auth.uid));
+    }
+
+    function isActiveUser() {
+      return isSignedIn() && isNotRevoked();
+    }
+
     // Future Admin App role check (strictly backed by /admins/{uid}, never client claims)
     function isAdmin() {
-      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return isActiveUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isStoreOwner(storeId) {
-      return isSignedIn() && request.auth.uid == storeId;
+      return isActiveUser() && request.auth.uid == storeId;
     }
 
     // ─── Entity Validation Blueprints ──────────────────────────────────────
@@ -190,23 +200,49 @@ service cloud.firestore {
         && data.read is bool;
     }
 
+    function isValidRevokedUserData(data, uid) {
+      return data.keys().hasAll(['uid', 'reason', 'revokedBy', 'revokedAt'])
+        && data.keys().hasOnly(['uid', 'reason', 'revokedBy', 'revokedAt'])
+        && data.uid == uid
+        && data.reason in ['deleted', 'disabled', 'suspended', 'security_revocation']
+        && isNonEmptyString(data.revokedBy, 1, 128);
+    }
+
     // ─── Global Config & Catalog ───────────────────────────────────────────
     match /config/{docId} {
-      allow get: if isSignedIn() && isValidId(docId);
+      allow get: if isValidId(docId) && isActiveUser();
       allow list: if false;
-      allow write: if isAdmin() && isValidId(docId);
+      allow write: if isValidId(docId) && isAdmin();
     }
 
     match /catalog/{productId} {
-      allow get: if isSignedIn() && isValidId(productId);
-      allow list: if isSignedIn() && resource.data.active == true;
-      allow write: if isAdmin() && isValidId(productId);
+      allow get: if isSignedIn() && isValidId(productId) && (
+        (isNotRevoked() && resource != null && resource.data.active == true)
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        (isNotRevoked() && resource.data.active == true)
+        || isAdmin()
+      );
+      allow write: if isValidId(productId) && isAdmin();
     }
 
     // Admin registry is strictly read-only for the authenticated user checking their own status
     match /admins/{adminUid} {
-      allow get: if isSignedIn() && isValidId(adminUid) && request.auth.uid == adminUid;
+      allow get: if isValidId(adminUid) && isActiveUser() && request.auth.uid == adminUid;
       allow list, create, update, delete: if false;
+    }
+
+    // Admin-managed revocation list: immediately blocks deleted/disabled accounts even with unexpired JWTs
+    match /revokedUsers/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid)
+        && isAdmin()
+        && isValidRevokedUserData(incoming(), uid)
+        && incoming().revokedBy == request.auth.uid
+        && incoming().revokedAt == request.time;
+      allow delete: if isValidId(uid) && isAdmin();
     }
 
     // ─── Multi-Store Root ──────────────────────────────────────────────────

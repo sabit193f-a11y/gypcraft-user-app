@@ -52,13 +52,13 @@ export function NotificationsView({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+    <div className="space-y-3 sm:space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 sm:gap-3">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#1A241E]">
+          <h1 className="font-display text-xl sm:text-3xl font-semibold text-[#1A241E] leading-tight">
             Notifications
           </h1>
-          <p className="text-sm text-[#5A665F] mt-0.5">
+          <p className="text-[11px] sm:text-sm text-[#5A665F] mt-0.5">
             {unreadCount > 0
               ? `${unreadCount} unread update${unreadCount === 1 ? '' : 's'} from GypCraft`
               : 'All GypCraft updates read'}
@@ -70,7 +70,7 @@ export function NotificationsView({
             type="button"
             disabled={enablingPush}
             onClick={handleEnablePush}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#D8CEBE] text-xs font-semibold text-[#1A241E] hover:bg-[#F2ECE1] min-h-[40px] whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-white border border-[#D8CEBE] text-xs font-semibold text-[#1A241E] hover:bg-[#F2ECE1] min-h-[36px] sm:min-h-[40px] whitespace-nowrap"
           >
             <Bell className="w-3.5 h-3.5 text-[#1B4332]" />
             Enable Alerts
@@ -79,7 +79,7 @@ export function NotificationsView({
             <button
               type="button"
               onClick={() => void onMarkAllRead()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#133024] min-h-[40px] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#133024] min-h-[36px] sm:min-h-[40px] whitespace-nowrap"
             >
               <CheckCheck className="w-3.5 h-3.5" />
               Mark all read
@@ -89,20 +89,20 @@ export function NotificationsView({
       </div>
 
       {pushMessage && (
-        <div role="status" className="rounded-xl bg-[#E8F0EC] border border-[#C6D8CF] px-4 py-3 text-xs text-[#1B4332]">
+        <div role="status" className="rounded-xl bg-[#E8F0EC] border border-[#C6D8CF] px-3 py-2.5 sm:px-4 sm:py-3 text-xs text-[#1B4332]">
           {pushMessage}
         </div>
       )}
 
       {notifications.length === 0 ? (
-        <div className="bg-white border border-dashed border-[#D8CEBE] rounded-2xl py-12 px-4 text-center space-y-2">
+        <div className="bg-white border border-dashed border-[#D8CEBE] rounded-xl sm:rounded-2xl py-9 sm:py-12 px-4 text-center space-y-2">
           <p className="text-sm font-semibold text-[#1A241E]">No notifications yet</p>
           <p className="text-xs text-[#5A665F] max-w-xs mx-auto">
             You will receive alerts for product supplies, payment confirmations, due updates, order status changes, and GypCraft announcements.
           </p>
         </div>
       ) : (
-        <div className="bg-white border border-[#E5DDD0] rounded-2xl divide-y divide-[#EFEAE0]">
+        <div className="bg-white border border-[#E5DDD0] rounded-xl sm:rounded-2xl divide-y divide-[#EFEAE0]">
           {notifications.map((notif) => {
             const meta = CAT_META[notif.category] ?? CAT_META.announcement;
             return (
@@ -112,36 +112,36 @@ export function NotificationsView({
                 onClick={() => {
                   if (!notif.read) void onMarkRead(notif.id);
                 }}
-                className={`w-full text-left p-4 flex items-start gap-3.5 transition-colors hover:bg-[#FAF7F2] ${
+                className={`w-full text-left p-3 sm:p-4 flex items-start gap-2.5 sm:gap-3.5 transition-colors hover:bg-[#FAF7F2] ${
                   !notif.read ? 'bg-[#F7F1E3]/45' : ''
                 }`}
               >
                 <span
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${meta.bg} ${meta.iconColor}`}
+                  className={`w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${meta.bg} ${meta.iconColor}`}
                 >
                   {notif.category === 'supply' ? (
-                    <Package className="w-4 h-4" />
+                    <Package className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   ) : notif.category === 'payment' ? (
-                    <Wallet className="w-4 h-4" />
+                    <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   ) : notif.category === 'due' ? (
-                    <Scale className="w-4 h-4" />
+                    <Scale className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   ) : notif.category === 'order' ? (
-                    <Truck className="w-4 h-4" />
+                    <Truck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   ) : (
-                    <Megaphone className="w-4 h-4" />
+                    <Megaphone className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   )}
                 </span>
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-[#1A241E]">{notif.title}</p>
+                    <p className="text-[13px] sm:text-sm font-semibold text-[#1A241E]">{notif.title}</p>
                     {!notif.read && (
-                      <span className="text-[11px] font-semibold text-[#1B4332] shrink-0">
+                      <span className="text-[10.5px] sm:text-[11px] font-semibold text-[#1B4332] shrink-0">
                         New
                       </span>
                     )}
                   </div>
-                  <p className="text-sm text-[#3F4A44] leading-snug">{notif.body}</p>
-                  <p className="text-xs text-[#7D8780] pt-0.5">
+                  <p className="text-xs sm:text-sm text-[#3F4A44] leading-snug">{notif.body}</p>
+                  <p className="text-[10.5px] sm:text-xs text-[#7D8780] pt-0.5">
                     {meta.label} · {formatDateTime(notif.createdAt)}
                   </p>
                 </div>

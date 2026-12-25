@@ -16,7 +16,17 @@ export async function requestBrowserNotificationPermission(): Promise<{
   message: string;
 }> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
-    return { granted: false, token: null, message: 'Notifications are not supported in this browser.' };
+    const isIOS =
+      typeof navigator !== 'undefined' &&
+      (/iphone|ipad|ipod/i.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+    return {
+      granted: false,
+      token: null,
+      message: isIOS
+        ? 'On iPhone/iPad (iOS 16.4+), add GypCraft to your Home Screen from Safari to enable push alerts.'
+        : 'Notifications are not supported in this browser.',
+    };
   }
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') {

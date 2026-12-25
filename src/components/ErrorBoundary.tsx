@@ -15,17 +15,15 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   static getDerivedStateFromError(error: Error): State {
     let message = 'Something went wrong while loading your store data.';
     if (error?.message) {
-      if (error.message.includes('Missing or insufficient permissions')) {
+      const lower = error.message.toLowerCase();
+      if (lower.includes('missing or insufficient permissions')) {
         message = 'Your account does not have permission for this action.';
-      } else if (error.message.toLowerCase().includes('quota exceeded')) {
+      } else if (lower.includes('quota exceeded')) {
         message = 'Daily database limit reached. Please try again tomorrow.';
-      } else {
-        try {
-          const parsed = JSON.parse(error.message) as { error?: string };
-          if (parsed.error) message = parsed.error;
-        } catch {
-          message = error.message;
-        }
+      } else if (lower.includes('offline')) {
+        message = 'You appear to be offline. Reconnect and try again.';
+      } else if (!error.message.trim().startsWith('{')) {
+        message = error.message;
       }
     }
     return { hasError: true, message };

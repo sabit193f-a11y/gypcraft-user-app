@@ -9,7 +9,7 @@ import {
 } from 'firebase/auth';
 import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2, Store } from 'lucide-react';
 import { auth } from '../services/firebase';
-import { initializeNewStoreAccount } from '../services/storeService';
+import { initializeNewStoreAccount, trackStoreInit } from '../services/storeService';
 import { validateRegistrationFields } from '../utils/ledger';
 import { BrandLogo } from './BrandLogo';
 import { GYPCRAFT_CATALOG } from '../constants/catalog';
@@ -42,6 +42,9 @@ function readableAuthError(err: unknown): string {
   }
   if (code === 'auth/popup-closed-by-user') {
     return 'Sign-in window was closed before completing.';
+  }
+  if (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request') {
+    return 'Pop-up blocked by your browser. Allow pop-ups for this site or sign in with email and password.';
   }
   if (code === 'auth/too-many-requests') {
     return 'Too many attempts. Please wait a moment and try again.';
@@ -77,6 +80,7 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
     setBusy(true);
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
+      setPassword('');
       onAuthComplete();
     } catch (err) {
       setError(readableAuthError(err));
@@ -105,14 +109,18 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
     try {
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       await updateProfile(cred.user, { displayName: ownerName.trim() });
-      await initializeNewStoreAccount({
-        uid: cred.user.uid,
-        storeName,
-        ownerName,
-        email: email.trim(),
-        phone,
-        address,
-      });
+      await trackStoreInit(
+        cred.user.uid,
+        initializeNewStoreAccount({
+          uid: cred.user.uid,
+          storeName,
+          ownerName,
+          email: email.trim(),
+          phone,
+          address,
+        })
+      );
+      setPassword('');
       onAuthComplete();
     } catch (err) {
       setError(readableAuthError(err));
@@ -147,14 +155,17 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
     try {
       const provider = new GoogleAuthProvider();
       const cred = await signInWithPopup(auth, provider);
-      await initializeNewStoreAccount({
-        uid: cred.user.uid,
-        storeName: cred.user.displayName ? `${cred.user.displayName}'s Store` : 'GypCraft Partner Store',
-        ownerName: cred.user.displayName || 'Store Owner',
-        email: cred.user.email || '',
-        phone: 'Not set',
-        address: 'Update address in Profile',
-      });
+      await trackStoreInit(
+        cred.user.uid,
+        initializeNewStoreAccount({
+          uid: cred.user.uid,
+          storeName: cred.user.displayName ? `${cred.user.displayName}'s Store` : 'GypCraft Partner Store',
+          ownerName: cred.user.displayName || 'Store Owner',
+          email: cred.user.email || '',
+          phone: 'Not set',
+          address: 'Update address in Profile',
+        })
+      );
       onAuthComplete();
     } catch (err) {
       setError(readableAuthError(err));
@@ -164,7 +175,7 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] flex flex-col lg:flex-row">
+    <div className="min-h-dvh bg-[#FAF7F2] flex flex-col lg:flex-row">
       {/* Desktop Brand Showcase Panel */}
       <aside className="hidden lg:flex lg:w-[46%] xl:w-[48%] bg-[#1B4332] text-[#FAF7F2] flex-col justify-between p-12 relative overflow-hidden">
         <div className="flex items-center gap-3.5">
@@ -210,29 +221,29 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
       </aside>
 
       {/* Main Auth Form Area */}
-      <main className="flex-1 flex flex-col items-center justify-center px-5 py-8 sm:px-8 lg:px-12">
-        <div className="w-full max-w-md space-y-6">
-          <div className="flex flex-col items-center text-center gap-3 lg:hidden">
-            <BrandLogo size="lg" />
+      <main className="flex-1 flex flex-col items-center justify-center px-3.5 py-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:px-8 sm:py-8 lg:px-12">
+        <div className="w-full max-w-md space-y-3.5 sm:space-y-6">
+          <div className="flex flex-col items-center text-center gap-2 lg:hidden">
+            <BrandLogo size="md" />
             <div>
-              <h1 className="font-display text-3xl font-semibold text-[#1B4332]">
+              <h1 className="font-display text-2xl font-semibold text-[#1B4332] leading-tight">
                 GypCraft Store Owner
               </h1>
-              <p className="text-sm text-[#5A665F] mt-1">
+              <p className="text-xs text-[#5A665F] mt-0.5">
                 Wholesale stock, sales, dues & restock ordering
               </p>
             </div>
           </div>
 
-          <div className="bg-white border border-[#E5DDD0] rounded-3xl p-6 sm:p-8 space-y-5">
+          <div className="bg-white border border-[#E5DDD0] rounded-2xl sm:rounded-3xl p-4 sm:p-8 space-y-3.5 sm:space-y-5">
             {mode !== 'forgot' ? (
               <div className="grid grid-cols-2 gap-1 p-1 bg-[#F2ECE1] rounded-xl" role="tablist">
                 <button
                   type="button"
                   role="tab"
                   aria-selected={mode === 'login'}
-                  onClick={() => { setMode('login'); setError(''); setNotice(''); }}
-                  className={`min-h-[42px] rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                  onClick={() => { setMode('login'); setPassword(''); setError(''); setNotice(''); }}
+                  className={`min-h-[38px] sm:min-h-[42px] rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
                     mode === 'login'
                       ? 'bg-white text-[#1B4332] shadow-xs'
                       : 'text-[#5A665F] hover:text-[#1A241E]'
@@ -244,8 +255,8 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
                   type="button"
                   role="tab"
                   aria-selected={mode === 'register'}
-                  onClick={() => { setMode('register'); setError(''); setNotice(''); }}
-                  className={`min-h-[42px] rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                  onClick={() => { setMode('register'); setPassword(''); setError(''); setNotice(''); }}
+                  className={`min-h-[38px] sm:min-h-[42px] rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
                     mode === 'register'
                       ? 'bg-white text-[#1B4332] shadow-xs'
                       : 'text-[#5A665F] hover:text-[#1A241E]'
@@ -258,7 +269,7 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
               <div className="space-y-1">
                 <button
                   type="button"
-                  onClick={() => { setMode('login'); setError(''); setNotice(''); }}
+                  onClick={() => { setMode('login'); setPassword(''); setError(''); setNotice(''); }}
                   className="inline-flex items-center gap-1.5 text-sm font-medium text-[#1B4332] hover:underline min-h-[36px]"
                 >
                   <ArrowLeft className="w-4 h-4" />
@@ -288,9 +299,9 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
             )}
 
             {mode === 'login' && (
-              <form onSubmit={handleLogin} className="space-y-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="login-email" className="block text-sm font-medium text-[#1A241E]">
+              <form key="login" onSubmit={handleLogin} className="space-y-3 sm:space-y-4 gc-fade-in">
+                <div className="space-y-1 sm:space-y-1.5">
+                  <label htmlFor="login-email" className="block text-xs sm:text-sm font-medium text-[#1A241E]">
                     Email Address
                   </label>
                   <input
@@ -301,13 +312,13 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="shop@example.com"
-                    className="w-full min-h-[46px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3.5 text-base text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
+                    className="w-full min-h-[42px] sm:min-h-[46px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 sm:px-3.5 text-base text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
                   />
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-1 sm:space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label htmlFor="login-password" className="block text-sm font-medium text-[#1A241E]">
+                    <label htmlFor="login-password" className="block text-xs sm:text-sm font-medium text-[#1A241E]">
                       Password
                     </label>
                     <button
@@ -327,13 +338,13 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
-                      className="w-full min-h-[46px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] pl-3.5 pr-12 text-base text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
+                      className="w-full min-h-[42px] sm:min-h-[46px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] pl-3 sm:pl-3.5 pr-11 text-base text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-[#5A665F] hover:text-[#1A241E]"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] flex items-center justify-center text-[#5A665F] hover:text-[#1A241E]"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -343,7 +354,7 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full min-h-[48px] rounded-xl bg-[#1B4332] text-white text-base font-semibold hover:bg-[#133024] disabled:opacity-60 transition-colors flex items-center justify-center gap-2"
+                  className="w-full min-h-[44px] sm:min-h-[48px] rounded-xl bg-[#1B4332] text-white text-sm sm:text-base font-semibold hover:bg-[#133024] disabled:opacity-60 transition-colors flex items-center justify-center gap-2"
                 >
                   {busy && <Loader2 className="w-4 h-4 animate-spin" />}
                   Sign In to Store
@@ -352,9 +363,9 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
             )}
 
             {mode === 'register' && (
-              <form onSubmit={handleRegister} className="space-y-3.5">
-                <div className="space-y-1">
-                  <label htmlFor="reg-store-name" className="block text-sm font-medium text-[#1A241E]">
+              <form key="register" onSubmit={handleRegister} className="space-y-2.5 sm:space-y-3.5 gc-fade-in">
+                <div className="space-y-0.5 sm:space-y-1">
+                  <label htmlFor="reg-store-name" className="block text-xs sm:text-sm font-medium text-[#1A241E]">
                     Store Name
                   </label>
                   <input
@@ -365,12 +376,12 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
                     value={storeName}
                     onChange={(e) => setStoreName(e.target.value)}
                     placeholder="e.g. Heritage Home Decor"
-                    className="w-full min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
+                    className="w-full min-h-[40px] sm:min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 sm:px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
                   />
                 </div>
 
-                <div className="space-y-1">
-                  <label htmlFor="reg-owner-name" className="block text-sm font-medium text-[#1A241E]">
+                <div className="space-y-0.5 sm:space-y-1">
+                  <label htmlFor="reg-owner-name" className="block text-xs sm:text-sm font-medium text-[#1A241E]">
                     Owner Name
                   </label>
                   <input
@@ -381,13 +392,13 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
                     value={ownerName}
                     onChange={(e) => setOwnerName(e.target.value)}
                     placeholder="Your full name"
-                    className="w-full min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
+                    className="w-full min-h-[40px] sm:min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 sm:px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label htmlFor="reg-email" className="block text-sm font-medium text-[#1A241E]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+                  <div className="space-y-0.5 sm:space-y-1">
+                    <label htmlFor="reg-email" className="block text-xs sm:text-sm font-medium text-[#1A241E]">
                       Email
                     </label>
                     <input
@@ -399,11 +410,11 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="owner@shop.com"
-                      className="w-full min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
+                      className="w-full min-h-[40px] sm:min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 sm:px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label htmlFor="reg-phone" className="block text-sm font-medium text-[#1A241E]">
+                  <div className="space-y-0.5 sm:space-y-1">
+                    <label htmlFor="reg-phone" className="block text-xs sm:text-sm font-medium text-[#1A241E]">
                       Phone Number
                     </label>
                     <input
@@ -414,13 +425,13 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="01XXXXXXXXX"
-                      className="w-full min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
+                      className="w-full min-h-[40px] sm:min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 sm:px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
                     />
                   </div>
                 </div>
 
-                <div className="space-y-1">
-                  <label htmlFor="reg-address" className="block text-sm font-medium text-[#1A241E]">
+                <div className="space-y-0.5 sm:space-y-1">
+                  <label htmlFor="reg-address" className="block text-xs sm:text-sm font-medium text-[#1A241E]">
                     Store Address
                   </label>
                   <input
@@ -431,12 +442,12 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                     placeholder="Road, area, city"
-                    className="w-full min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
+                    className="w-full min-h-[40px] sm:min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 sm:px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
                   />
                 </div>
 
-                <div className="space-y-1">
-                  <label htmlFor="reg-password" className="block text-sm font-medium text-[#1A241E]">
+                <div className="space-y-0.5 sm:space-y-1">
+                  <label htmlFor="reg-password" className="block text-xs sm:text-sm font-medium text-[#1A241E]">
                     Password
                   </label>
                   <div className="relative">
@@ -449,13 +460,13 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="At least 6 characters"
-                      className="w-full min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] pl-3.5 pr-12 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
+                      className="w-full min-h-[40px] sm:min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] pl-3 sm:pl-3.5 pr-11 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25 focus:border-[#1B4332]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-[#5A665F]"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] flex items-center justify-center text-[#5A665F]"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -465,7 +476,7 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full min-h-[48px] rounded-xl bg-[#1B4332] text-white text-base font-semibold hover:bg-[#133024] disabled:opacity-60 transition-colors flex items-center justify-center gap-2"
+                  className="w-full min-h-[44px] sm:min-h-[48px] rounded-xl bg-[#1B4332] text-white text-sm sm:text-base font-semibold hover:bg-[#133024] disabled:opacity-60 transition-colors flex items-center justify-center gap-2"
                 >
                   {busy && <Loader2 className="w-4 h-4 animate-spin" />}
                   Create Store Account
@@ -474,7 +485,7 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
             )}
 
             {mode === 'forgot' && (
-              <form onSubmit={handleForgot} className="space-y-4">
+              <form key="forgot" onSubmit={handleForgot} className="space-y-4 gc-fade-in">
                 <div className="space-y-1.5">
                   <label htmlFor="forgot-email" className="block text-sm font-medium text-[#1A241E]">
                     Email Address
@@ -526,15 +537,15 @@ export function AuthScreen({ onEnterDemo, onAuthComplete }: AuthScreenProps) {
             )}
           </div>
 
-          <div className="rounded-2xl border border-[#DFC99B] bg-[#F7F1E3]/70 p-4 flex items-center justify-between gap-3">
+          <div className="rounded-xl sm:rounded-2xl border border-[#DFC99B] bg-[#F7F1E3]/70 p-3 sm:p-4 flex items-center justify-between gap-2.5 sm:gap-3">
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-[#1A241E]">Preview with sample data</p>
-              <p className="text-xs text-[#5A665F]">Try sales, damage & WhatsApp restock without signing in.</p>
+              <p className="text-xs sm:text-sm font-semibold text-[#1A241E]">Preview with sample data</p>
+              <p className="text-[11px] sm:text-xs text-[#5A665F]">Try sales, damage & WhatsApp restock.</p>
             </div>
             <button
               type="button"
               onClick={onEnterDemo}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#C9A45C] text-xs font-semibold text-[#1B4332] hover:bg-[#FAF7F2] whitespace-nowrap shrink-0 min-h-[40px]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-white border border-[#C9A45C] text-xs font-semibold text-[#1B4332] hover:bg-[#FAF7F2] whitespace-nowrap shrink-0 min-h-[36px] sm:min-h-[40px]"
             >
               <Store className="w-3.5 h-3.5" />
               Try Demo

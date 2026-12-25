@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   Bell,
@@ -13,6 +13,7 @@ import { GYPCRAFT_CATALOG, GYPCRAFT_WHATSAPP_NUMBER } from './constants/catalog'
 import { auth, testConnection } from './services/firebase';
 import {
   fetchCatalogWithFallback,
+  getPendingStoreInit,
   initializeNewStoreAccount,
   logRestockOrderDraft,
   markNotificationRead,
@@ -98,18 +99,51 @@ export default function App() {
     setToast({ id: `${Date.now()}`, tone, text });
   }, []);
 
+  const handleOrderPrepared = useCallback(() => {
+    showToast('success', 'Order message prepared. Please send it on WhatsApp.');
+  }, [showToast]);
+
+  const lastUidRef = useRef<string | null>(null);
+
+  const clearAccountState = useCallback(() => {
+    setStore(null);
+    setInventory([]);
+    setTransactions([]);
+    setPayments([]);
+    setNotifications([]);
+    setOrders([]);
+    setCatalog([...GYPCRAFT_CATALOG]);
+    setActiveTab('home');
+    setShowRestock(false);
+    setSellProductId(undefined);
+    setDamageProductId(undefined);
+    setPinLocked(false);
+    setToast(null);
+  }, []);
+
   // Boot Firebase connection check + auth listener
   useEffect(() => {
     void testConnection();
     const unsub = onAuthStateChanged(auth, (user) => {
+      const nextUid = user?.uid ?? null;
+      if (nextUid !== lastUidRef.current) {
+        clearAccountState();
+        lastUidRef.current = nextUid;
+      }
       setFirebaseUser(user);
       setAuthReady(true);
       if (user) {
         setIsDemo(false);
+        // Strip demo query flag so a real signed-in session never shows sample mode
+        if (typeof window !== 'undefined' && window.location.search.includes('demo=1')) {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('demo');
+          window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+        }
       }
     });
     return unsub;
-  }, []);
+  }, [clearAccountState]);
 
   // Load Firestore catalog & subscribe store data when authenticated
   useEffect(() => {
@@ -120,6 +154,7 @@ export default function App() {
 
     let cancelled = false;
     let unsubscribeStore: (() => void) | null = null;
+    clearAccountState();
     setDataLoading(true);
 
     const start = async () => {
@@ -127,19 +162,33 @@ export default function App() {
         const remoteCatalog = await fetchCatalogWithFallback();
         if (!cancelled) setCatalog(remoteCatalog);
 
-        await initializeNewStoreAccount({
-          uid: firebaseUser.uid,
-          storeName: firebaseUser.displayName ? `${firebaseUser.displayName}'s Store` : 'GypCraft Partner Store',
-          ownerName: firebaseUser.displayName || 'Store Owner',
-          email: firebaseUser.email || '',
-          phone: 'Not set',
-          address: 'Update address in Profile',
-        });
+        // If AuthScreen email/Google registration is actively creating this store doc,
+        // wait for it instead of racing with placeholder profile values.
+        const inFlightInit = getPendingStoreInit(firebaseUser.uid);
+        if (inFlightInit) {
+          await inFlightInit;
+        } else {
+          await initializeNewStoreAccount({
+            uid: firebaseUser.uid,
+            storeName: firebaseUser.displayName ? `${firebaseUser.displayName}'s Store` : 'GypCraft Partner Store',
+            ownerName: firebaseUser.displayName || 'Store Owner',
+            email: firebaseUser.email || '',
+            phone: 'Not set',
+            address: 'Update address in Profile',
+          });
+        }
 
         if (cancelled) return;
         let firstLoad = true;
         unsubscribeStore = subscribeStoreData(firebaseUser.uid, {
           onStore: (s) => {
+            if (cancelled) return;
+            // Defense-in-depth: never accept a store document belonging to another UID
+            if (s && (s.storeId !== firebaseUser.uid || s.ownerUid !== firebaseUser.uid)) {
+              setStore(null);
+              setDataLoading(false);
+              return;
+            }
             setStore(s);
             if (firstLoad && s?.pinEnabled && s.pinHash) {
               setPinLocked(true);
@@ -147,11 +196,21 @@ export default function App() {
             firstLoad = false;
             setDataLoading(false);
           },
-          onInventory: setInventory,
-          onTransactions: setTransactions,
-          onPayments: setPayments,
-          onNotifications: setNotifications,
-          onOrders: setOrders,
+          onInventory: (items) => {
+            if (!cancelled) setInventory(items.filter((i) => i.storeId === firebaseUser.uid));
+          },
+          onTransactions: (items) => {
+            if (!cancelled) setTransactions(items.filter((i) => i.storeId === firebaseUser.uid));
+          },
+          onPayments: (items) => {
+            if (!cancelled) setPayments(items.filter((i) => i.storeId === firebaseUser.uid));
+          },
+          onNotifications: (items) => {
+            if (!cancelled) setNotifications(items.filter((i) => i.storeId === firebaseUser.uid));
+          },
+          onOrders: (items) => {
+            if (!cancelled) setOrders(items.filter((i) => i.storeId === firebaseUser.uid));
+          },
         });
       } catch (err) {
         if (!cancelled) {
@@ -166,7 +225,7 @@ export default function App() {
       cancelled = true;
       if (unsubscribeStore) unsubscribeStore();
     };
-  }, [authReady, firebaseUser, isDemo, showToast]);
+  }, [authReady, firebaseUser, isDemo, showToast, clearAccountState]);
 
   // Persist demo state whenever changed
   useEffect(() => {
@@ -175,11 +234,16 @@ export default function App() {
     }
   }, [isDemo, demoState]);
 
-  const activeStore = isDemo ? demoState.store : store;
-  const activeInventory = isDemo ? demoState.inventory : inventory;
-  const activeTransactions = isDemo ? demoState.transactions : transactions;
-  const activePayments = isDemo ? demoState.payments : payments;
-  const activeNotifications = isDemo ? demoState.notifications : notifications;
+  const matchedLiveStore =
+    firebaseUser && store && store.storeId === firebaseUser.uid && store.ownerUid === firebaseUser.uid
+      ? store
+      : null;
+
+  const activeStore = isDemo ? demoState.store : matchedLiveStore;
+  const activeInventory = isDemo ? demoState.inventory : matchedLiveStore ? inventory : [];
+  const activeTransactions = isDemo ? demoState.transactions : matchedLiveStore ? transactions : [];
+  const activePayments = isDemo ? demoState.payments : matchedLiveStore ? payments : [];
+  const activeNotifications = isDemo ? demoState.notifications : matchedLiveStore ? notifications : [];
 
   const productsWithStock: ProductWithStock[] = useMemo(() => {
     const invMap = new Map(activeInventory.map((i) => [i.productId, i]));
@@ -441,26 +505,23 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    setPinLocked(false);
-    setShowRestock(false);
-    setActiveTab('home');
+    clearAccountState();
+    lastUidRef.current = null;
     if (isDemo) {
       setIsDemo(false);
       return;
     }
-    await signOut(auth);
-    setStore(null);
-    setInventory([]);
-    setTransactions([]);
-    setPayments([]);
-    setNotifications([]);
-    setOrders([]);
+    try {
+      await signOut(auth);
+    } finally {
+      clearAccountState();
+    }
   };
 
   // Loading gate
   if (!authReady || (!isDemo && firebaseUser && dataLoading)) {
     return (
-      <div className="min-h-screen bg-[#FAF7F2] flex flex-col items-center justify-center gap-3 p-6">
+      <div className="min-h-dvh pt-safe pb-safe bg-[#FAF7F2] flex flex-col items-center justify-center gap-3 p-6">
         <BrandLogo size="lg" />
         <div className="flex items-center gap-2 text-sm font-medium text-[#1B4332]">
           <Loader2 className="w-4 h-4 animate-spin" />
@@ -504,7 +565,7 @@ export default function App() {
 
   if (!activeStore) {
     return (
-      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6">
+      <div className="min-h-dvh pt-safe pb-safe bg-[#FAF7F2] flex items-center justify-center p-6">
         <Loader2 className="w-6 h-6 animate-spin text-[#1B4332]" />
       </div>
     );
@@ -517,8 +578,8 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <div className="min-h-screen bg-[#FAF7F2] text-[#1A241E] flex">
-        <Toast toast={toast} onDismiss={() => setToast(null)} />
+      <div className="min-h-dvh bg-[#FAF7F2] text-[#1A241E] flex">
+        <Toast toast={toast} onDismiss={() => setToast(null)} elevated={showRestock} />
         <OfflineBanner />
 
         {/* Desktop Left Sidebar */}
@@ -589,33 +650,35 @@ export default function App() {
 
         {/* Main Column */}
         <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-          {/* Mobile Compact Sticky Top Bar (52px) */}
-          <header className="lg:hidden sticky top-0 z-30 h-[52px] bg-[#FAF7F2]/95 backdrop-blur-md border-b border-[#E5DDD0] px-4 flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => navigateTab('home')}
-              className="flex items-center gap-2.5 min-w-0"
-            >
-              <BrandLogo size="sm" />
-              <span className="font-display text-lg font-semibold text-[#1B4332] whitespace-nowrap">
-                GypCraft
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowRestock(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F7F1E3] border border-[#DFC99B] text-xs font-semibold text-[#1A241E] whitespace-nowrap shrink-0 min-h-[38px]"
-            >
-              <Truck className="w-3.5 h-3.5 text-[#7F5D1D]" />
-              Restock
-            </button>
+          {/* Mobile Compact Sticky Top Bar (52px + safe-area top) */}
+          <header className="lg:hidden sticky top-0 z-30 pt-safe px-safe bg-[#FAF7F2]/95 backdrop-blur-md border-b border-[#E5DDD0]">
+            <div className="h-[48px] px-3 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => navigateTab('home')}
+                className="flex items-center gap-2 min-w-0"
+              >
+                <BrandLogo size="sm" />
+                <span className="font-display text-base font-semibold text-[#1B4332] whitespace-nowrap">
+                  GypCraft
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowRestock(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#F7F1E3] border border-[#DFC99B] text-xs font-semibold text-[#1A241E] whitespace-nowrap shrink-0 min-h-[34px]"
+              >
+                <Truck className="w-3.5 h-3.5 text-[#7F5D1D]" />
+                Restock
+              </button>
+            </div>
           </header>
 
           {/* Clearly Labeled Demo Mode Notice */}
           {isDemo && (
-            <div className="bg-[#F7F1E3] border-b border-[#DFC99B] px-4 sm:px-6 py-2 flex items-center justify-between gap-3 text-xs text-[#6B4E16]">
-              <span className="font-medium">
-                Demo Mode — Sample preview data only (not real financial records)
+            <div className="bg-[#F7F1E3] border-b border-[#DFC99B] px-3 py-1.5 sm:px-6 sm:py-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs text-[#6B4E16]">
+              <span className="font-medium truncate sm:whitespace-normal">
+                Demo Mode — Sample preview data only
               </span>
               <button
                 type="button"
@@ -628,95 +691,100 @@ export default function App() {
           )}
 
           {/* Main Scrollable Content */}
-          <main className="flex-1 px-4 sm:px-6 lg:px-10 py-5 sm:py-7 pb-24 lg:pb-10 max-w-6xl w-full mx-auto">
-            {showRestock ? (
-              <RestockView
-                store={activeStore}
-                products={productsWithStock}
-                onBack={() => setShowRestock(false)}
-                onLogDraft={handleLogRestockDraft}
-              />
-            ) : activeTab === 'home' ? (
-              <DashboardView
-                store={activeStore}
-                products={productsWithStock}
-                transactions={activeTransactions}
-                onOpenSell={(pid) => setSellProductId(pid ?? '')}
-                onOpenDamage={(pid) => setDamageProductId(pid ?? '')}
-                onOpenRestock={() => setShowRestock(true)}
-                onGoHistory={() => navigateTab('history')}
-                onGoProducts={() => navigateTab('products')}
-              />
-            ) : activeTab === 'products' ? (
-              <ProductsView
-                products={productsWithStock}
-                onOpenSell={(pid) => setSellProductId(pid)}
-                onOpenDamage={(pid) => setDamageProductId(pid)}
-                onOpenRestock={() => setShowRestock(true)}
-              />
-            ) : activeTab === 'history' ? (
-              <HistoryView
-                transactions={activeTransactions}
-                payments={activePayments}
-                outstandingDue={activeStore.outstandingDue}
-                advanceBalance={activeStore.advanceBalance}
-                totalPaymentsReceived={activeStore.totalPaymentsReceived}
-              />
-            ) : activeTab === 'notifications' ? (
-              <NotificationsView
-                notifications={activeNotifications}
-                onMarkRead={handleMarkRead}
-                onMarkAllRead={handleMarkAllRead}
-                onSaveFcmToken={handleSaveFcmToken}
-              />
-            ) : (
-              <ProfileView
-                store={activeStore}
-                isDemo={isDemo}
-                onSaveProfile={handleSaveProfile}
-                onSavePin={handleSavePin}
-                onResetDemo={() => {
-                  setDemoState(resetDemoState());
-                  showToast('success', 'Demo sample data reset.');
-                }}
-                onLockNow={() => setPinLocked(true)}
-                onLogout={() => void handleLogout()}
-              />
-            )}
+          <main className="flex-1 px-3 py-3 sm:px-6 sm:py-7 lg:px-10 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:pb-10 max-w-6xl w-full mx-auto">
+            <div key={showRestock ? 'restock' : activeTab} className="gc-page-in">
+              {showRestock ? (
+                <RestockView
+                  store={activeStore}
+                  products={productsWithStock}
+                  onBack={() => setShowRestock(false)}
+                  onLogDraft={handleLogRestockDraft}
+                  onOrderPrepared={handleOrderPrepared}
+                />
+              ) : activeTab === 'home' ? (
+                <DashboardView
+                  store={activeStore}
+                  products={productsWithStock}
+                  transactions={activeTransactions}
+                  onOpenSell={(pid) => setSellProductId(pid ?? '')}
+                  onOpenDamage={(pid) => setDamageProductId(pid ?? '')}
+                  onOpenRestock={() => setShowRestock(true)}
+                  onGoHistory={() => navigateTab('history')}
+                  onGoProducts={() => navigateTab('products')}
+                />
+              ) : activeTab === 'products' ? (
+                <ProductsView
+                  products={productsWithStock}
+                  onOpenSell={(pid) => setSellProductId(pid)}
+                  onOpenDamage={(pid) => setDamageProductId(pid)}
+                  onOpenRestock={() => setShowRestock(true)}
+                />
+              ) : activeTab === 'history' ? (
+                <HistoryView
+                  transactions={activeTransactions}
+                  payments={activePayments}
+                  outstandingDue={activeStore.outstandingDue}
+                  advanceBalance={activeStore.advanceBalance}
+                  totalPaymentsReceived={activeStore.totalPaymentsReceived}
+                />
+              ) : activeTab === 'notifications' ? (
+                <NotificationsView
+                  notifications={activeNotifications}
+                  onMarkRead={handleMarkRead}
+                  onMarkAllRead={handleMarkAllRead}
+                  onSaveFcmToken={handleSaveFcmToken}
+                />
+              ) : (
+                <ProfileView
+                  store={activeStore}
+                  isDemo={isDemo}
+                  onSaveProfile={handleSaveProfile}
+                  onSavePin={handleSavePin}
+                  onResetDemo={() => {
+                    setDemoState(resetDemoState());
+                    showToast('success', 'Demo sample data reset.');
+                  }}
+                  onLockNow={() => setPinLocked(true)}
+                  onLogout={() => void handleLogout()}
+                />
+              )}
+            </div>
           </main>
         </div>
 
-        {/* Mobile Fixed Bottom Navigation (64px) — 5 exact requested tabs */}
+        {/* Mobile Fixed Bottom Navigation (64px row + safe-area bottom) — 5 exact requested tabs */}
         <nav
           aria-label="Mobile bottom navigation"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe bg-white/95 backdrop-blur-md border-t border-[#E5DDD0] grid grid-cols-5 items-center"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 pb-safe px-safe bg-white/95 backdrop-blur-md border-t border-[#E5DDD0]"
         >
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = !showRestock && activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigateTab(item.id)}
-                className={`h-full flex flex-col items-center justify-center gap-0.5 relative transition-colors ${
-                  active ? 'text-[#1B4332]' : 'text-[#6A756E]'
-                }`}
-              >
-                <span className="relative">
-                  <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.8} />
-                  {item.id === 'notifications' && unreadCount > 0 && (
-                    <span className="absolute -top-1 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#B68D40] text-white font-mono text-[10px] font-semibold flex items-center justify-center leading-none">
-                      {unreadCount}
-                    </span>
-                  )}
-                </span>
-                <span className={`text-[11px] leading-tight ${active ? 'font-semibold' : 'font-medium'}`}>
-                  {item.label}
-                </span>
-              </button>
-            );
-          })}
+          <div className="h-16 grid grid-cols-5 items-center">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = !showRestock && activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateTab(item.id)}
+                  className={`h-full flex flex-col items-center justify-center gap-0.5 relative transition-all duration-200 ${
+                    active ? 'text-[#1B4332]' : 'text-[#6A756E]'
+                  }`}
+                >
+                  <span className="relative">
+                    <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.8} />
+                    {item.id === 'notifications' && unreadCount > 0 && (
+                      <span className="absolute -top-1 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#B68D40] text-white font-mono text-[10px] font-semibold flex items-center justify-center leading-none">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </span>
+                  <span className={`text-[11px] leading-tight ${active ? 'font-semibold' : 'font-medium'}`}>
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </nav>
 
         {/* Modals */}

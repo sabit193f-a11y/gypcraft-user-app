@@ -83,7 +83,8 @@ service cloud.firestore {
         && data.totalDamaged == 0
         && data.totalSalesAmount == 0
         && data.totalPaymentsReceived == 0
-        && data.whatsappNumber is string && data.whatsappNumber.size() >= 8 && data.whatsappNumber.size() <= 20
+        && data.whatsappNumber == '8801933513146'
+        && (request.auth.token.email == null || data.email.lower() == request.auth.token.email.lower())
         && data.pinHash is string && data.pinHash.size() <= 128
         && data.pinEnabled is bool
         && (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 512))
@@ -225,10 +226,10 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            // Action 1: Edit profile, PIN, WhatsApp config, or FCM token
+            // Action 1: Edit profile, PIN, or FCM token (permanent whatsappNumber is admin-only)
             incoming().diff(existing()).affectedKeys().hasOnly([
               'storeName', 'ownerName', 'phone', 'address',
-              'whatsappNumber', 'pinHash', 'pinEnabled', 'fcmToken', 'updatedAt'
+              'pinHash', 'pinEnabled', 'fcmToken', 'updatedAt'
             ])
             ||
             // Action 2: Atomic sale or damaged stock counter update (cannot reduce due or increase stock/supply)
@@ -243,9 +244,43 @@ service cloud.firestore {
               && incoming().totalSalesAmount >= existing().totalSalesAmount
               && incoming().outstandingDue >= existing().outstandingDue
               && incoming().advanceBalance <= existing().advanceBalance
+              // Every unit deducted from stock must be accounted for as sold OR damaged (never both in one write)
+              && (existing().totalStock - incoming().totalStock)
+                == (incoming().totalSold - existing().totalSold) + (incoming().totalDamaged - existing().totalDamaged)
               && (
-                existing().paymentArrangement != 'prepaid'
-                || incoming().outstandingDue == existing().outstandingDue
+                // Sale branch
+                (
+                  incoming().totalSold > existing().totalSold
+                  && incoming().totalDamaged == existing().totalDamaged
+                  && incoming().totalSalesAmount > existing().totalSalesAmount
+                  && (
+                    (
+                      existing().paymentArrangement == 'pay_after_sale'
+                      && incoming().advanceBalance == existing().advanceBalance
+                      && (incoming().outstandingDue - existing().outstandingDue)
+                        == (incoming().totalSalesAmount - existing().totalSalesAmount)
+                    )
+                    || (
+                      existing().paymentArrangement == 'partial_advance'
+                      && (incoming().outstandingDue - existing().outstandingDue) + (existing().advanceBalance - incoming().advanceBalance)
+                        == (incoming().totalSalesAmount - existing().totalSalesAmount)
+                    )
+                    || (
+                      existing().paymentArrangement == 'prepaid'
+                      && incoming().outstandingDue == existing().outstandingDue
+                      && incoming().advanceBalance == existing().advanceBalance
+                    )
+                  )
+                )
+                ||
+                // Damage branch (never charges sales or alters due/advance)
+                (
+                  incoming().totalDamaged > existing().totalDamaged
+                  && incoming().totalSold == existing().totalSold
+                  && incoming().totalSalesAmount == existing().totalSalesAmount
+                  && incoming().outstandingDue == existing().outstandingDue
+                  && incoming().advanceBalance == existing().advanceBalance
+                )
               )
             )
           )
@@ -286,6 +321,8 @@ service cloud.firestore {
               ])
               && incoming().currentStock < existing().currentStock
               && incoming().totalSupplied == existing().totalSupplied
+              && (existing().currentStock - incoming().currentStock)
+                == (incoming().totalSold - existing().totalSold) + (incoming().totalDamaged - existing().totalDamaged)
               && (
                 (incoming().totalSold > existing().totalSold && incoming().totalDamaged == existing().totalDamaged)
                 ||
@@ -319,8 +356,21 @@ service cloud.firestore {
                   && incoming().paymentArrangement == get(/databases/$(database)/documents/stores/$(storeId)).data.paymentArrangement
                   && incoming().dueDelta >= 0
                   && (
-                    incoming().paymentArrangement != 'prepaid'
-                    || (incoming().dueDelta == 0 && incoming().advanceUsed == 0)
+                    (
+                      incoming().paymentArrangement == 'pay_after_sale'
+                      && incoming().advanceUsed == 0
+                      && incoming().dueDelta == incoming().totalAmount
+                    )
+                    || (
+                      incoming().paymentArrangement == 'partial_advance'
+                      && incoming().dueDelta + incoming().advanceUsed == incoming().totalAmount
+                      && incoming().advanceUsed <= get(/databases/$(database)/documents/stores/$(storeId)).data.advanceBalance
+                    )
+                    || (
+                      incoming().paymentArrangement == 'prepaid'
+                      && incoming().dueDelta == 0
+                      && incoming().advanceUsed == 0
+                    )
                   )
                 )
                 ||
@@ -353,7 +403,13 @@ service cloud.firestore {
         allow create: if isValidId(storeId) && isValidId(orderId)
           && isValidRestockOrderData(incoming(), storeId, orderId)
           && incoming().createdAt == request.time
-          && (isAdmin() || (isStoreOwner(storeId) && incoming().status == 'whatsapp_draft'));
+          && (
+            isAdmin() || (
+              isStoreOwner(storeId)
+              && incoming().status == 'whatsapp_draft'
+              && incoming().whatsappNumber == '8801933513146'
+            )
+          );
 
         allow update, delete: if isAdmin() && isValidId(storeId) && isValidId(orderId);
       }

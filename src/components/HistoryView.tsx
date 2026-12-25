@@ -59,45 +59,54 @@ export function HistoryView({
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3 sm:space-y-6">
       <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#1A241E]">
+        <h1 className="font-display text-xl sm:text-3xl font-semibold text-[#1A241E] leading-tight">
           Transaction History
         </h1>
-        <p className="text-sm text-[#5A665F] mt-0.5">
+        <p className="text-[11px] sm:text-sm text-[#5A665F] mt-0.5">
           Permanent, read-only financial and stock ledger
         </p>
       </div>
 
-      {/* Balance Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="bg-[#1B4332] text-white rounded-2xl p-4">
-          <p className="text-xs text-[#CFE0D6]">Outstanding Due</p>
-          <p className="font-mono text-2xl font-semibold tabular-nums mt-1">
+      {/* Balance Summary Strip — compact 3-across on mobile */}
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="bg-[#1B4332] text-white rounded-xl sm:rounded-2xl p-2.5 sm:p-4 min-w-0">
+          <p className="text-[10px] sm:text-xs text-[#CFE0D6] truncate">
+            <span className="sm:hidden">Due</span>
+            <span className="hidden sm:inline">Outstanding Due</span>
+          </p>
+          <p className="font-mono text-sm sm:text-2xl font-semibold tabular-nums mt-0.5 sm:mt-1 truncate">
             {formatBDT(outstandingDue)}
           </p>
         </div>
-        <div className="bg-white border border-[#E5DDD0] rounded-2xl p-4">
-          <p className="text-xs text-[#5A665F]">Confirmed Payments</p>
-          <p className="font-mono text-2xl font-semibold text-[#1B4332] tabular-nums mt-1">
+        <div className="bg-white border border-[#E5DDD0] rounded-xl sm:rounded-2xl p-2.5 sm:p-4 min-w-0">
+          <p className="text-[10px] sm:text-xs text-[#5A665F] truncate">
+            <span className="sm:hidden">Paid</span>
+            <span className="hidden sm:inline">Confirmed Payments</span>
+          </p>
+          <p className="font-mono text-sm sm:text-2xl font-semibold text-[#1B4332] tabular-nums mt-0.5 sm:mt-1 truncate">
             {formatBDT(totalPaymentsReceived)}
           </p>
         </div>
-        <div className="bg-white border border-[#E5DDD0] rounded-2xl p-4">
-          <p className="text-xs text-[#5A665F]">Advance Credit</p>
-          <p className="font-mono text-2xl font-semibold text-[#7F5D1D] tabular-nums mt-1">
+        <div className="bg-white border border-[#E5DDD0] rounded-xl sm:rounded-2xl p-2.5 sm:p-4 min-w-0">
+          <p className="text-[10px] sm:text-xs text-[#5A665F] truncate">
+            <span className="sm:hidden">Advance</span>
+            <span className="hidden sm:inline">Advance Credit</span>
+          </p>
+          <p className="font-mono text-sm sm:text-2xl font-semibold text-[#7F5D1D] tabular-nums mt-0.5 sm:mt-1 truncate">
             {formatBDT(advanceBalance)}
           </p>
         </div>
       </div>
 
       {/* Primary View Switch */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
         <div className="inline-flex p-1 bg-[#F2ECE1] rounded-xl self-start">
           <button
             type="button"
             onClick={() => setTab('ledger')}
-            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors min-h-[40px] ${
+            className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors min-h-[34px] sm:min-h-[40px] ${
               tab === 'ledger' ? 'bg-white text-[#1B4332] shadow-xs' : 'text-[#5A665F]'
             }`}
           >
@@ -106,7 +115,7 @@ export function HistoryView({
           <button
             type="button"
             onClick={() => setTab('payments')}
-            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors min-h-[40px] ${
+            className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors min-h-[34px] sm:min-h-[40px] ${
               tab === 'payments' ? 'bg-white text-[#1B4332] shadow-xs' : 'text-[#5A665F]'
             }`}
           >
@@ -115,13 +124,13 @@ export function HistoryView({
         </div>
 
         {tab === 'ledger' && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 gc-fade-in">
             {DATE_FILTERS.map((df) => (
               <button
                 key={df.value}
                 type="button"
                 onClick={() => setDateFilter(df.value)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 min-h-[36px] ${
+                className={`px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-[36px] transition-colors ${
                   dateFilter === df.value
                     ? 'bg-[#1B4332] text-white'
                     : 'bg-white border border-[#E5DDD0] text-[#5A665F] hover:text-[#1A241E]'
@@ -135,15 +144,15 @@ export function HistoryView({
       </div>
 
       {tab === 'ledger' ? (
-        <div className="space-y-4">
+        <div key="ledger-panel" className="space-y-2.5 sm:space-y-4 gc-fade-in">
           {/* Type Filter */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 -mx-1 px-1">
             {TYPE_FILTERS.map((tf) => (
               <button
                 key={tf.value}
                 type="button"
                 onClick={() => setTypeFilter(tf.value)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 min-h-[38px] ${
+                className={`px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-[38px] transition-colors ${
                   typeFilter === tf.value
                     ? 'bg-[#F7F1E3] border border-[#C9A45C] text-[#1A241E]'
                     : 'bg-white border border-[#E5DDD0] text-[#5A665F] hover:text-[#1A241E]'
@@ -155,68 +164,68 @@ export function HistoryView({
           </div>
 
           {filtered.length === 0 ? (
-            <div className="bg-white border border-dashed border-[#D8CEBE] rounded-2xl py-12 px-4 text-center space-y-1.5">
+            <div className="bg-white border border-dashed border-[#D8CEBE] rounded-xl sm:rounded-2xl py-9 sm:py-12 px-4 text-center space-y-1.5">
               <p className="text-sm font-semibold text-[#1A241E]">No matching transactions</p>
               <p className="text-xs text-[#5A665F]">
                 Try changing the transaction type or date filter.
               </p>
             </div>
           ) : (
-            <div className="bg-white border border-[#E5DDD0] rounded-2xl divide-y divide-[#EFEAE0]">
+            <div className="bg-white border border-[#E5DDD0] rounded-xl sm:rounded-2xl divide-y divide-[#EFEAE0]">
               {filtered.map((tx) => {
                 const meta = TYPE_META[tx.type];
                 return (
-                  <div key={tx.id} className="p-4 flex items-start gap-3.5">
+                  <div key={tx.id} className="p-2.5 sm:p-4 flex items-start gap-2.5 sm:gap-3.5">
                     <span
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${meta.bg} ${meta.iconColor}`}
+                      className={`w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${meta.bg} ${meta.iconColor}`}
                     >
                       {tx.type === 'supply' ? (
-                        <Package className="w-4 h-4" />
+                        <Package className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       ) : tx.type === 'damage' ? (
-                        <AlertTriangle className="w-4 h-4" />
+                        <AlertTriangle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       ) : tx.type === 'payment' ? (
-                        <Wallet className="w-4 h-4" />
+                        <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       ) : tx.type === 'due_adjustment' ? (
-                        <Scale className="w-4 h-4" />
+                        <Scale className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       ) : (
-                        <ArrowUpRight className="w-4 h-4" />
+                        <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       )}
                     </span>
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-sm font-semibold text-[#1A241E]">
+                      <p className="text-[13px] sm:text-sm font-semibold text-[#1A241E] truncate">
                         {tx.productName || meta.label}
                       </p>
-                      <p className="text-xs text-[#5A665F] tabular-nums">
+                      <p className="text-[11px] sm:text-xs text-[#5A665F] tabular-nums">
                         {meta.label}
                         {tx.quantity > 0 && ` · Qty: ${tx.quantity}`}
-                        {tx.unitPrice > 0 && tx.type === 'sale' && ` · ${formatBDT(tx.unitPrice)} each`}
+                        {tx.unitPrice > 0 && tx.type === 'sale' && ` · ${formatBDT(tx.unitPrice)}`}
                       </p>
-                      <p className="text-xs text-[#7D8780]">{formatDateTime(tx.createdAt)}</p>
+                      <p className="text-[10.5px] sm:text-xs text-[#7D8780]">{formatDateTime(tx.createdAt)}</p>
                       {tx.note && (
-                        <p className="text-xs text-[#3F4A44] pt-1 italic">{tx.note}</p>
+                        <p className="text-[11px] sm:text-xs text-[#3F4A44] pt-0.5 italic">{tx.note}</p>
                       )}
                     </div>
                     <div className="text-right shrink-0 space-y-0.5">
                       {tx.type === 'damage' ? (
-                        <p className="font-mono text-sm font-semibold text-[#8B2E1E] tabular-nums">
+                        <p className="font-mono text-xs sm:text-sm font-semibold text-[#8B2E1E] tabular-nums">
                           −{tx.quantity} stock
                         </p>
                       ) : tx.type === 'payment' ? (
-                        <p className="font-mono text-sm font-semibold text-[#1B4332] tabular-nums">
+                        <p className="font-mono text-xs sm:text-sm font-semibold text-[#1B4332] tabular-nums">
                           −{formatBDT(tx.totalAmount)}
                         </p>
                       ) : tx.type === 'supply' ? (
-                        <p className="font-mono text-sm font-semibold text-[#7F5D1D] tabular-nums">
+                        <p className="font-mono text-xs sm:text-sm font-semibold text-[#7F5D1D] tabular-nums">
                           +{tx.quantity} units
                         </p>
                       ) : (
-                        <p className="font-mono text-sm font-semibold text-[#1A241E] tabular-nums">
+                        <p className="font-mono text-xs sm:text-sm font-semibold text-[#1A241E] tabular-nums">
                           {formatBDT(tx.totalAmount)}
                         </p>
                       )}
                       {tx.type === 'sale' && (
-                        <p className="text-[11px] text-[#5A665F] tabular-nums">
-                          {tx.dueDelta === 0 ? 'Prepaid (no due)' : `Due +${formatBDT(tx.dueDelta)}`}
+                        <p className="text-[10px] sm:text-[11px] text-[#5A665F] tabular-nums">
+                          {tx.dueDelta === 0 ? 'Prepaid' : `Due +${formatBDT(tx.dueDelta)}`}
                         </p>
                       )}
                     </div>
@@ -227,38 +236,38 @@ export function HistoryView({
           )}
         </div>
       ) : (
-        <div className="space-y-3">
-          <div className="rounded-xl bg-[#F7F1E3]/70 border border-[#DFC99B] p-3.5 text-xs text-[#3F4A44]">
+        <div key="payments-panel" className="space-y-2.5 sm:space-y-3 gc-fade-in">
+          <div className="rounded-xl bg-[#F7F1E3]/70 border border-[#DFC99B] p-2.5 sm:p-3.5 text-[11px] sm:text-xs text-[#3F4A44]">
             Payments can only be confirmed by GypCraft Admin operations. Once confirmed, your due balance updates immediately and the record stays permanently here.
           </div>
 
           {payments.length === 0 ? (
-            <div className="bg-white border border-dashed border-[#D8CEBE] rounded-2xl py-12 px-4 text-center space-y-1.5">
+            <div className="bg-white border border-dashed border-[#D8CEBE] rounded-xl sm:rounded-2xl py-9 sm:py-12 px-4 text-center space-y-1.5">
               <p className="text-sm font-semibold text-[#1A241E]">No confirmed payments yet</p>
               <p className="text-xs text-[#5A665F]">
                 Confirmed bKash, bank, or cash payments from GypCraft will appear here.
               </p>
             </div>
           ) : (
-            <div className="bg-white border border-[#E5DDD0] rounded-2xl divide-y divide-[#EFEAE0]">
+            <div className="bg-white border border-[#E5DDD0] rounded-xl sm:rounded-2xl divide-y divide-[#EFEAE0]">
               {payments.map((pay) => (
-                <div key={pay.id} className="p-4 flex items-start gap-3.5">
-                  <span className="w-10 h-10 rounded-xl bg-[#E8F0EC] text-[#1B4332] flex items-center justify-center shrink-0">
-                    <ArrowDownLeft className="w-4 h-4" />
+                <div key={pay.id} className="p-2.5 sm:p-4 flex items-start gap-2.5 sm:gap-3.5">
+                  <span className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-[#E8F0EC] text-[#1B4332] flex items-center justify-center shrink-0">
+                    <ArrowDownLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   </span>
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="text-sm font-semibold text-[#1A241E]">
+                    <p className="text-[13px] sm:text-sm font-semibold text-[#1A241E]">
                       Payment Received · {pay.method}
                     </p>
-                    <p className="text-xs text-[#5A665F] tabular-nums">
-                      Previous due: {formatBDT(pay.previousDue)} · Remaining due: {formatBDT(pay.remainingDue)}
+                    <p className="text-[11px] sm:text-xs text-[#5A665F] tabular-nums">
+                      Prev: {formatBDT(pay.previousDue)} · Rem: {formatBDT(pay.remainingDue)}
                     </p>
                     {pay.reference && (
-                      <p className="text-xs text-[#5A665F] font-mono">Ref: {pay.reference}</p>
+                      <p className="text-[11px] sm:text-xs text-[#5A665F] font-mono selectable-text">Ref: {pay.reference}</p>
                     )}
-                    <p className="text-xs text-[#7D8780]">{formatDateTime(pay.createdAt)}</p>
+                    <p className="text-[10.5px] sm:text-xs text-[#7D8780]">{formatDateTime(pay.createdAt)}</p>
                   </div>
-                  <p className="font-mono text-base font-semibold text-[#1B4332] tabular-nums shrink-0">
+                  <p className="font-mono text-sm sm:text-base font-semibold text-[#1B4332] tabular-nums shrink-0">
                     {formatBDT(pay.amount)}
                   </p>
                 </div>

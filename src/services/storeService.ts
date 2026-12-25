@@ -72,6 +72,22 @@ function mapStoreDoc(data: Record<string, unknown>, fallbackId: string): StoreAc
   };
 }
 
+const pendingInitMap = new Map<string, Promise<StoreAccount>>();
+
+export function trackStoreInit(uid: string, promise: Promise<StoreAccount>): Promise<StoreAccount> {
+  pendingInitMap.set(uid, promise);
+  promise.finally(() => {
+    if (pendingInitMap.get(uid) === promise) {
+      pendingInitMap.delete(uid);
+    }
+  });
+  return promise;
+}
+
+export function getPendingStoreInit(uid: string): Promise<StoreAccount> | undefined {
+  return pendingInitMap.get(uid);
+}
+
 export async function initializeNewStoreAccount(params: {
   uid: string;
   storeName: string;
@@ -86,7 +102,11 @@ export async function initializeNewStoreAccount(params: {
   try {
     const existing = await getDoc(storeRef);
     if (existing.exists()) {
-      return mapStoreDoc(existing.data(), params.uid);
+      const data = existing.data();
+      if (data.ownerUid && data.ownerUid !== params.uid) {
+        throw new Error('Missing or insufficient permissions for this store account.');
+      }
+      return mapStoreDoc(data, params.uid);
     }
 
     const batch = writeBatch(db);
@@ -163,7 +183,11 @@ export async function fetchStoreAccount(uid: string): Promise<StoreAccount | nul
   try {
     const snap = await getDoc(doc(db, 'stores', uid));
     if (!snap.exists()) return null;
-    return mapStoreDoc(snap.data(), uid);
+    const data = snap.data();
+    if (data.ownerUid && data.ownerUid !== uid) {
+      throw new Error('Missing or insufficient permissions for this store account.');
+    }
+    return mapStoreDoc(data, uid);
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
@@ -589,7 +613,6 @@ export async function updateStoreProfile(
       ownerName: updates.ownerName.trim().slice(0, 100),
       phone: updates.phone.trim().slice(0, 24),
       address: updates.address.trim().slice(0, 250),
-      whatsappNumber: GYPCRAFT_WHATSAPP_NUMBER,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

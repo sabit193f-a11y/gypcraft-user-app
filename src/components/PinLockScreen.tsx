@@ -1,7 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Lock, Delete, LogOut, AlertCircle } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { hashAppPin } from '../utils/ledger';
+
+const MAX_PIN_ATTEMPTS = 5;
+const COOLDOWN_SECONDS = 30;
 
 interface PinLockScreenProps {
   storeName: string;
@@ -23,16 +26,36 @@ export function PinLockScreen({
   const [digits, setDigits] = useState('');
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
+  const [attempts, setAttempts] = useState(0);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown]);
 
   const verify = async (next: string) => {
+    if (cooldown > 0) return;
     setChecking(true);
     setError('');
     try {
       const candidateHash = await hashAppPin(next, salt);
       if (candidateHash === expectedPinHash) {
+        setAttempts(0);
         onUnlock();
       } else {
-        setError('Incorrect 6-digit PIN. Please try again.');
+        const nextAttempts = attempts + 1;
+        setAttempts(nextAttempts);
+        if (nextAttempts >= MAX_PIN_ATTEMPTS) {
+          setCooldown(COOLDOWN_SECONDS);
+          setAttempts(0);
+          setError(`Too many wrong attempts. Try again in ${COOLDOWN_SECONDS}s or sign out.`);
+        } else {
+          setError(`Incorrect 6-digit PIN (${MAX_PIN_ATTEMPTS - nextAttempts} attempts left).`);
+        }
         setDigits('');
       }
     } catch {
@@ -44,7 +67,7 @@ export function PinLockScreen({
   };
 
   const handlePress = (digit: string) => {
-    if (checking || digits.length >= 6) return;
+    if (checking || cooldown > 0 || digits.length >= 6) return;
     const next = digits + digit;
     setDigits(next);
     setError('');
@@ -54,15 +77,15 @@ export function PinLockScreen({
   };
 
   const handleBackspace = () => {
-    if (checking || digits.length === 0) return;
+    if (checking || cooldown > 0 || digits.length === 0) return;
     setDigits((prev) => prev.slice(0, -1));
     setError('');
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] flex flex-col items-center justify-center px-6 py-10">
-      <div className="w-full max-w-sm bg-white border border-[#E5DDD0] rounded-3xl p-7 text-center space-y-6">
-        <div className="flex flex-col items-center gap-3">
+    <div className="min-h-dvh bg-[#FAF7F2] flex flex-col items-center justify-center px-4 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:px-6 sm:pt-[calc(2.5rem+env(safe-area-inset-top,0px))] sm:pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))]">
+      <div className="w-full max-w-sm bg-white border border-[#E5DDD0] rounded-2xl sm:rounded-3xl p-5 sm:p-7 text-center space-y-4 sm:space-y-6">
+        <div className="flex flex-col items-center gap-2 sm:gap-3">
           <BrandLogo size="md" />
           <div>
             <p className="text-xs font-medium text-[#5A665F]">{storeName}</p>

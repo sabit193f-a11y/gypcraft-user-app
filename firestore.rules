@@ -58,7 +58,8 @@ service cloud.firestore {
 
     // Store identity may read its own parent document to display a disabled-account notice.
     function isStoreIdentity(storeId) {
-      return isActiveUser() && request.auth.uid == storeId;
+      // Store accounts use their own status field; revokedUsers remains an admin-only control.
+      return isSignedIn() && request.auth.uid == storeId;
     }
 
     function isStoreEnabled(storeId) {

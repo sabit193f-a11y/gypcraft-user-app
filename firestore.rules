@@ -343,7 +343,7 @@ service cloud.firestore {
         )
       );
 
-      allow delete: if false;
+      allow delete: if isAdmin();
 
       // ─── Independent Inventory Subcollection ─────────────────────────────
       match /inventory/{productId} {
@@ -387,7 +387,7 @@ service cloud.firestore {
             )
           );
 
-        allow delete: if false;
+        allow delete: if isAdmin() && isValidId(storeId) && isValidId(productId);
       }
 
       // ─── Immutable Financial & Stock Ledger ──────────────────────────────
@@ -485,6 +485,15 @@ service cloud.firestore {
           );
 
         allow create, delete: if isAdmin() && isValidId(storeId) && isValidId(notificationId);
+      }
+    }
+
+    // Archived stores are visible and manageable only by GypCraft admins.
+    match /archivedStores/{storeId} {
+      allow read, write: if isValidId(storeId) && isAdmin();
+
+      match /{subcollection}/{documentId} {
+        allow read, write: if isValidId(storeId) && isValidId(documentId) && isAdmin();
       }
     }
   }

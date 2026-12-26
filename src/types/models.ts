@@ -38,6 +38,9 @@ export interface StoreAccount {
   whatsappNumber: string;
   pinHash: string;
   pinEnabled: boolean;
+  accountStatus?: 'active' | 'disabled';
+  accountStatusReason?: string;
+  disabledAt?: Date | null;
   fcmToken?: string;
   createdAt?: Date | null;
   updatedAt?: Date | null;

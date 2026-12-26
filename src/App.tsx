@@ -563,6 +563,27 @@ export default function App() {
     );
   }
 
+  if (activeStore?.accountStatus === 'disabled') {
+    return (
+      <div className="min-h-dvh bg-[#FAF7F2] flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-2xl border border-[#E5DDD0] bg-white p-7 text-center shadow-sm">
+          <BrandLogo size="lg" />
+          <h1 className="mt-5 text-xl font-semibold text-[#1A241E]">Account Disabled</h1>
+          <p className="mt-3 text-sm leading-6 text-[#5A665F]">
+            Your store account has been disabled. Please contact GypCraft Admin.
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="mt-6 rounded-xl bg-[#1B4332] px-5 py-2.5 text-sm font-semibold text-white"
+          >
+            Sign Out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!activeStore) {
     return (
       <div className="min-h-dvh pt-safe pb-safe bg-[#FAF7F2] flex items-center justify-center p-6">

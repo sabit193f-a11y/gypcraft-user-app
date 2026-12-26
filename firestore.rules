@@ -56,8 +56,31 @@ service cloud.firestore {
       return isActiveUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
+    // Store identity may read its own parent document to display a disabled-account notice.
+    function isStoreIdentity(storeId) {
+      // Store accounts use their own status field; revokedUsers remains an admin-only control.
+      return isSignedIn() && request.auth.uid == storeId;
+    }
+
+    function isStoreEnabled(storeId) {
+      return isStoreIdentity(storeId)
+        && exists(/databases/$(database)/documents/stores/$(storeId))
+        && !exists(/databases/$(database)/documents/archivedStores/$(storeId))
+        && get(/databases/$(database)/documents/stores/$(storeId)).data.accountStatus != 'disabled';
+    }
+
+    // New accounts may load the public catalog before their store document is created.
+    // Existing disabled stores are denied catalog/config access.
+    function isStoreSetupOrEnabled(storeId) {
+      return isStoreIdentity(storeId)
+        && !exists(/databases/$(database)/documents/archivedStores/$(storeId))
+        && (!exists(/databases/$(database)/documents/stores/$(storeId))
+          || get(/databases/$(database)/documents/stores/$(storeId)).data.accountStatus != 'disabled');
+    }
+
+    // Every store subcollection read/write is denied immediately while disabled.
     function isStoreOwner(storeId) {
-      return isActiveUser() && request.auth.uid == storeId;
+      return isStoreEnabled(storeId);
     }
 
     // ─── Entity Validation Blueprints ──────────────────────────────────────
@@ -210,18 +233,18 @@ service cloud.firestore {
 
     // ─── Global Config & Catalog ───────────────────────────────────────────
     match /config/{docId} {
-      allow get: if isValidId(docId) && isActiveUser();
+      allow get: if isValidId(docId) && (isAdmin() || isStoreSetupOrEnabled(request.auth.uid));
       allow list: if false;
       allow write: if isValidId(docId) && isAdmin();
     }
 
     match /catalog/{productId} {
       allow get: if isSignedIn() && isValidId(productId) && (
-        (isNotRevoked() && resource != null && resource.data.active == true)
+        (isStoreSetupOrEnabled(request.auth.uid) && resource != null && resource.data.active == true)
         || isAdmin()
       );
       allow list: if isSignedIn() && (
-        (isNotRevoked() && resource.data.active == true)
+        (isStoreSetupOrEnabled(request.auth.uid) && resource.data.active == true)
         || isAdmin()
       );
       allow write: if isValidId(productId) && isAdmin();
@@ -247,11 +270,12 @@ service cloud.firestore {
 
     // ─── Multi-Store Root ──────────────────────────────────────────────────
     match /stores/{storeId} {
-      allow get: if isValidId(storeId) && (isStoreOwner(storeId) || isAdmin());
+      allow get: if isValidId(storeId) && (isStoreIdentity(storeId) || isAdmin());
       allow list: if isAdmin();
 
       allow create: if isValidId(storeId)
-        && isStoreOwner(storeId)
+        && isStoreIdentity(storeId)
+        && !exists(/databases/$(database)/documents/archivedStores/$(storeId))
         && isValidStoreCreate(incoming(), storeId);
 
       allow update: if isValidId(storeId) && isValidStoreData(incoming()) && (
@@ -323,7 +347,7 @@ service cloud.firestore {
         )
       );
 
-      allow delete: if false;
+      allow delete: if isAdmin();
 
       // ─── Independent Inventory Subcollection ─────────────────────────────
       match /inventory/{productId} {
@@ -367,7 +391,7 @@ service cloud.firestore {
             )
           );
 
-        allow delete: if false;
+        allow delete: if isAdmin() && isValidId(storeId) && isValidId(productId);
       }
 
       // ─── Immutable Financial & Stock Ledger ──────────────────────────────
@@ -465,6 +489,17 @@ service cloud.firestore {
           );
 
         allow create, delete: if isAdmin() && isValidId(storeId) && isValidId(notificationId);
+      }
+    }
+
+    // Archived stores are visible and manageable only by GypCraft admins.
+    match /archivedStores/{storeId} {
+      allow get: if isValidId(storeId) && (isAdmin() || isStoreIdentity(storeId));
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(storeId) && isAdmin();
+
+      match /{subcollection}/{documentId} {
+        allow read, write: if isValidId(storeId) && isValidId(documentId) && isAdmin();
       }
     }
   }

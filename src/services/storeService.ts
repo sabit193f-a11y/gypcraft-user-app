@@ -103,6 +103,9 @@ export async function initializeNewStoreAccount(params: {
   const path = `stores/${params.uid}`;
 
   try {
+    const archived = await getDoc(doc(db, 'archivedStores', params.uid));
+    if (archived.exists()) return mapStoreDoc(archived.data(), params.uid);
+
     const existing = await getDoc(storeRef);
     if (existing.exists()) {
       const data = existing.data();
@@ -185,7 +188,10 @@ export async function fetchStoreAccount(uid: string): Promise<StoreAccount | nul
   const path = `stores/${uid}`;
   try {
     const snap = await getDoc(doc(db, 'stores', uid));
-    if (!snap.exists()) return null;
+    if (!snap.exists()) {
+      const archived = await getDoc(doc(db, 'archivedStores', uid));
+      return archived.exists() ? mapStoreDoc(archived.data(), uid) : null;
+    }
     const data = snap.data();
     if (data.ownerUid && data.ownerUid !== uid) {
       throw new Error('Missing or insufficient permissions for this store account.');
@@ -244,8 +250,17 @@ export function subscribeStoreData(
   unsubs.push(
     onSnapshot(
       doc(db, 'stores', storeId),
-      (snap) => {
-        callbacks.onStore(snap.exists() ? mapStoreDoc(snap.data(), storeId) : null);
+      async (snap) => {
+        if (snap.exists()) {
+          callbacks.onStore(mapStoreDoc(snap.data(), storeId));
+          return;
+        }
+        try {
+          const archived = await getDoc(doc(db, 'archivedStores', storeId));
+          callbacks.onStore(archived.exists() ? mapStoreDoc(archived.data(), storeId) : null);
+        } catch (err) {
+          handleFirestoreError(err, OperationType.GET, `archivedStores/${storeId}`);
+        }
       },
       (err) => handleFirestoreError(err, OperationType.GET, storePath)
     )

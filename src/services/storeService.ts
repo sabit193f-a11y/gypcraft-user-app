@@ -252,12 +252,17 @@ export function subscribeStoreData(
       doc(db, 'stores', storeId),
       async (snap) => {
         if (snap.exists()) {
-          callbacks.onStore(mapStoreDoc(snap.data(), storeId));
+          const currentStore = mapStoreDoc(snap.data(), storeId);
+          callbacks.onStore(currentStore);
+          if (currentStore.accountStatus === 'disabled') stopChildListeners();
+          else startChildListeners();
           return;
         }
+        stopChildListeners();
         try {
           const archived = await getDoc(doc(db, 'archivedStores', storeId));
-          callbacks.onStore(archived.exists() ? mapStoreDoc(archived.data(), storeId) : null);
+          const archivedStore = archived.exists() ? mapStoreDoc(archived.data(), storeId) : null;
+          callbacks.onStore(archivedStore);
         } catch (err) {
           handleFirestoreError(err, OperationType.GET, `archivedStores/${storeId}`);
         }
@@ -266,154 +271,168 @@ export function subscribeStoreData(
     )
   );
 
-  const invPath = `stores/${storeId}/inventory`;
-  unsubs.push(
-    onSnapshot(
-      query(collection(db, invPath), where('storeId', '==', storeId), limit(30)),
-      (snap) => {
-        const items: StoreInventoryItem[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            productId: String(data.productId ?? d.id),
-            storeId: String(data.storeId ?? storeId),
-            currentStock: Number(data.currentStock ?? 0),
-            totalSupplied: Number(data.totalSupplied ?? 0),
-            totalSold: Number(data.totalSold ?? 0),
-            totalDamaged: Number(data.totalDamaged ?? 0),
-            updatedAt: data.updatedAt ? toDate(data.updatedAt) : null,
-          };
-        });
-        callbacks.onInventory(items);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, invPath)
-    )
-  );
-
-  const txPath = `stores/${storeId}/transactions`;
-  unsubs.push(
-    onSnapshot(
-      query(
-        collection(db, txPath),
-        where('storeId', '==', storeId),
-        orderBy('createdAt', 'desc'),
-        limit(120)
-      ),
-      (snap) => {
-        const items: StoreTransaction[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: String(data.id ?? d.id),
-            storeId: String(data.storeId ?? storeId),
-            type: data.type as StoreTransaction['type'],
-            productId: String(data.productId ?? ''),
-            productName: String(data.productName ?? ''),
-            quantity: Number(data.quantity ?? 0),
-            unitPrice: Number(data.unitPrice ?? 0),
-            totalAmount: Number(data.totalAmount ?? 0),
-            dueDelta: Number(data.dueDelta ?? 0),
-            advanceUsed: Number(data.advanceUsed ?? 0),
-            paymentArrangement: (data.paymentArrangement as PaymentArrangement) ?? 'pay_after_sale',
-            note: String(data.note ?? ''),
-            createdBy: String(data.createdBy ?? ''),
-            createdAt: toDate(data.createdAt),
-          };
-        });
-        callbacks.onTransactions(items);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, txPath)
-    )
-  );
-
-  const payPath = `stores/${storeId}/payments`;
-  unsubs.push(
-    onSnapshot(
-      query(
-        collection(db, payPath),
-        where('storeId', '==', storeId),
-        orderBy('createdAt', 'desc'),
-        limit(50)
-      ),
-      (snap) => {
-        const items: StorePayment[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: String(data.id ?? d.id),
-            storeId: String(data.storeId ?? storeId),
-            amount: Number(data.amount ?? 0),
-            previousDue: Number(data.previousDue ?? 0),
-            remainingDue: Number(data.remainingDue ?? 0),
-            method: String(data.method ?? ''),
-            reference: String(data.reference ?? ''),
-            note: String(data.note ?? ''),
-            confirmedBy: String(data.confirmedBy ?? ''),
-            createdAt: toDate(data.createdAt),
-          };
-        });
-        callbacks.onPayments(items);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, payPath)
-    )
-  );
-
-  const notifPath = `stores/${storeId}/notifications`;
-  unsubs.push(
-    onSnapshot(
-      query(
-        collection(db, notifPath),
-        where('storeId', '==', storeId),
-        orderBy('createdAt', 'desc'),
-        limit(50)
-      ),
-      (snap) => {
-        const items: StoreNotification[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: String(data.id ?? d.id),
-            storeId: String(data.storeId ?? storeId),
-            category: (data.category as StoreNotification['category']) ?? 'announcement',
-            title: String(data.title ?? ''),
-            body: String(data.body ?? ''),
-            read: Boolean(data.read ?? false),
-            createdAt: toDate(data.createdAt),
-          };
-        });
-        callbacks.onNotifications(items);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, notifPath)
-    )
-  );
-
-  const orderPath = `stores/${storeId}/restockOrders`;
-  unsubs.push(
-    onSnapshot(
-      query(
-        collection(db, orderPath),
-        where('storeId', '==', storeId),
-        orderBy('createdAt', 'desc'),
-        limit(30)
-      ),
-      (snap) => {
-        const items: RestockOrder[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: String(data.id ?? d.id),
-            storeId: String(data.storeId ?? storeId),
-            storeName: String(data.storeName ?? ''),
-            itemsSummary: String(data.itemsSummary ?? ''),
-            totalUnits: Number(data.totalUnits ?? 0),
-            estimatedTotal: Number(data.estimatedTotal ?? 0),
-            status: (data.status as RestockOrder['status']) ?? 'whatsapp_draft',
-            whatsappNumber: String(data.whatsappNumber ?? ''),
-            createdAt: toDate(data.createdAt),
-          };
-        });
-        callbacks.onOrders(items);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, orderPath)
-    )
-  );
+  let childUnsubs: Unsubscribe[] = [];
+  const stopChildListeners = () => {
+    childUnsubs.forEach((unsubscribe) => unsubscribe());
+    childUnsubs = [];
+    callbacks.onInventory([]);
+    callbacks.onTransactions([]);
+    callbacks.onPayments([]);
+    callbacks.onNotifications([]);
+    callbacks.onOrders([]);
+  };
+  const startChildListeners = () => {
+    if (childUnsubs.length > 0) return;
+    const invPath = `stores/${storeId}/inventory`;
+    childUnsubs.push(
+      onSnapshot(
+        query(collection(db, invPath), where('storeId', '==', storeId), limit(30)),
+        (snap) => {
+          const items: StoreInventoryItem[] = snap.docs.map((d) => {
+            const data = d.data();
+            return {
+              productId: String(data.productId ?? d.id),
+              storeId: String(data.storeId ?? storeId),
+              currentStock: Number(data.currentStock ?? 0),
+              totalSupplied: Number(data.totalSupplied ?? 0),
+              totalSold: Number(data.totalSold ?? 0),
+              totalDamaged: Number(data.totalDamaged ?? 0),
+              updatedAt: data.updatedAt ? toDate(data.updatedAt) : null,
+            };
+          });
+          callbacks.onInventory(items);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, invPath)
+      )
+    );
+  
+    const txPath = `stores/${storeId}/transactions`;
+    childUnsubs.push(
+      onSnapshot(
+        query(
+          collection(db, txPath),
+          where('storeId', '==', storeId),
+          orderBy('createdAt', 'desc'),
+          limit(120)
+        ),
+        (snap) => {
+          const items: StoreTransaction[] = snap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: String(data.id ?? d.id),
+              storeId: String(data.storeId ?? storeId),
+              type: data.type as StoreTransaction['type'],
+              productId: String(data.productId ?? ''),
+              productName: String(data.productName ?? ''),
+              quantity: Number(data.quantity ?? 0),
+              unitPrice: Number(data.unitPrice ?? 0),
+              totalAmount: Number(data.totalAmount ?? 0),
+              dueDelta: Number(data.dueDelta ?? 0),
+              advanceUsed: Number(data.advanceUsed ?? 0),
+              paymentArrangement: (data.paymentArrangement as PaymentArrangement) ?? 'pay_after_sale',
+              note: String(data.note ?? ''),
+              createdBy: String(data.createdBy ?? ''),
+              createdAt: toDate(data.createdAt),
+            };
+          });
+          callbacks.onTransactions(items);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, txPath)
+      )
+    );
+  
+    const payPath = `stores/${storeId}/payments`;
+    childUnsubs.push(
+      onSnapshot(
+        query(
+          collection(db, payPath),
+          where('storeId', '==', storeId),
+          orderBy('createdAt', 'desc'),
+          limit(50)
+        ),
+        (snap) => {
+          const items: StorePayment[] = snap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: String(data.id ?? d.id),
+              storeId: String(data.storeId ?? storeId),
+              amount: Number(data.amount ?? 0),
+              previousDue: Number(data.previousDue ?? 0),
+              remainingDue: Number(data.remainingDue ?? 0),
+              method: String(data.method ?? ''),
+              reference: String(data.reference ?? ''),
+              note: String(data.note ?? ''),
+              confirmedBy: String(data.confirmedBy ?? ''),
+              createdAt: toDate(data.createdAt),
+            };
+          });
+          callbacks.onPayments(items);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, payPath)
+      )
+    );
+  
+    const notifPath = `stores/${storeId}/notifications`;
+    childUnsubs.push(
+      onSnapshot(
+        query(
+          collection(db, notifPath),
+          where('storeId', '==', storeId),
+          orderBy('createdAt', 'desc'),
+          limit(50)
+        ),
+        (snap) => {
+          const items: StoreNotification[] = snap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: String(data.id ?? d.id),
+              storeId: String(data.storeId ?? storeId),
+              category: (data.category as StoreNotification['category']) ?? 'announcement',
+              title: String(data.title ?? ''),
+              body: String(data.body ?? ''),
+              read: Boolean(data.read ?? false),
+              createdAt: toDate(data.createdAt),
+            };
+          });
+          callbacks.onNotifications(items);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, notifPath)
+      )
+    );
+  
+    const orderPath = `stores/${storeId}/restockOrders`;
+    childUnsubs.push(
+      onSnapshot(
+        query(
+          collection(db, orderPath),
+          where('storeId', '==', storeId),
+          orderBy('createdAt', 'desc'),
+          limit(30)
+        ),
+        (snap) => {
+          const items: RestockOrder[] = snap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: String(data.id ?? d.id),
+              storeId: String(data.storeId ?? storeId),
+              storeName: String(data.storeName ?? ''),
+              itemsSummary: String(data.itemsSummary ?? ''),
+              totalUnits: Number(data.totalUnits ?? 0),
+              estimatedTotal: Number(data.estimatedTotal ?? 0),
+              status: (data.status as RestockOrder['status']) ?? 'whatsapp_draft',
+              whatsappNumber: String(data.whatsappNumber ?? ''),
+              createdAt: toDate(data.createdAt),
+            };
+          });
+          callbacks.onOrders(items);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, orderPath)
+      )
+    );
+  };
 
   return () => {
+    stopChildListeners();
     for (const unsub of unsubs) unsub();
   };
 }

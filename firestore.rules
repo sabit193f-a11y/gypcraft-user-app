@@ -56,8 +56,20 @@ service cloud.firestore {
       return isActiveUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
-    function isStoreOwner(storeId) {
+    // Store identity may read its own parent document to display a disabled-account notice.
+    function isStoreIdentity(storeId) {
       return isActiveUser() && request.auth.uid == storeId;
+    }
+
+    function isStoreEnabled(storeId) {
+      return isStoreIdentity(storeId)
+        && exists(/databases/$(database)/documents/stores/$(storeId))
+        && get(/databases/$(database)/documents/stores/$(storeId)).data.accountStatus != 'disabled';
+    }
+
+    // Every store subcollection read/write is denied immediately while disabled.
+    function isStoreOwner(storeId) {
+      return isStoreEnabled(storeId);
     }
 
     // ─── Entity Validation Blueprints ──────────────────────────────────────
@@ -210,18 +222,18 @@ service cloud.firestore {
 
     // ─── Global Config & Catalog ───────────────────────────────────────────
     match /config/{docId} {
-      allow get: if isValidId(docId) && isActiveUser();
+      allow get: if isValidId(docId) && (isAdmin() || isStoreOwner(request.auth.uid));
       allow list: if false;
       allow write: if isValidId(docId) && isAdmin();
     }
 
     match /catalog/{productId} {
       allow get: if isSignedIn() && isValidId(productId) && (
-        (isNotRevoked() && resource != null && resource.data.active == true)
+        (isStoreOwner(request.auth.uid) && resource != null && resource.data.active == true)
         || isAdmin()
       );
       allow list: if isSignedIn() && (
-        (isNotRevoked() && resource.data.active == true)
+        (isStoreOwner(request.auth.uid) && resource.data.active == true)
         || isAdmin()
       );
       allow write: if isValidId(productId) && isAdmin();
@@ -247,11 +259,11 @@ service cloud.firestore {
 
     // ─── Multi-Store Root ──────────────────────────────────────────────────
     match /stores/{storeId} {
-      allow get: if isValidId(storeId) && (isStoreOwner(storeId) || isAdmin());
+      allow get: if isValidId(storeId) && (isStoreIdentity(storeId) || isAdmin());
       allow list: if isAdmin();
 
       allow create: if isValidId(storeId)
-        && isStoreOwner(storeId)
+        && isStoreIdentity(storeId)
         && isValidStoreCreate(incoming(), storeId);
 
       allow update: if isValidId(storeId) && isValidStoreData(incoming()) && (

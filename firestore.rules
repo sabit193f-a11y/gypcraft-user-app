@@ -67,6 +67,14 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/stores/$(storeId)).data.accountStatus != 'disabled';
     }
 
+    // New accounts may load the public catalog before their store document is created.
+    // Existing disabled stores are denied catalog/config access.
+    function isStoreSetupOrEnabled(storeId) {
+      return isStoreIdentity(storeId)
+        && (!exists(/databases/$(database)/documents/stores/$(storeId))
+          || get(/databases/$(database)/documents/stores/$(storeId)).data.accountStatus != 'disabled');
+    }
+
     // Every store subcollection read/write is denied immediately while disabled.
     function isStoreOwner(storeId) {
       return isStoreEnabled(storeId);
@@ -222,18 +230,18 @@ service cloud.firestore {
 
     // ─── Global Config & Catalog ───────────────────────────────────────────
     match /config/{docId} {
-      allow get: if isValidId(docId) && (isAdmin() || isStoreOwner(request.auth.uid));
+      allow get: if isValidId(docId) && (isAdmin() || isStoreSetupOrEnabled(request.auth.uid));
       allow list: if false;
       allow write: if isValidId(docId) && isAdmin();
     }
 
     match /catalog/{productId} {
       allow get: if isSignedIn() && isValidId(productId) && (
-        (isStoreOwner(request.auth.uid) && resource != null && resource.data.active == true)
+        (isStoreSetupOrEnabled(request.auth.uid) && resource != null && resource.data.active == true)
         || isAdmin()
       );
       allow list: if isSignedIn() && (
-        (isStoreOwner(request.auth.uid) && resource.data.active == true)
+        (isStoreSetupOrEnabled(request.auth.uid) && resource.data.active == true)
         || isAdmin()
       );
       allow write: if isValidId(productId) && isAdmin();

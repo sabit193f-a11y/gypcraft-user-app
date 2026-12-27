@@ -114,3 +114,26 @@ export interface ProductWithStock extends CatalogProduct {
   totalSold: number;
   totalDamaged: number;
 }
+
+export type CorrectionRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface CorrectionRequest {
+  id: string;
+  storeId: string;
+  storeName: string;
+  transactionId: string;
+  transactionType: 'sale' | 'damage';
+  productId: string;
+  productName: string;
+  quantity: number;
+  totalAmount: number;
+  dueDelta: number;
+  advanceUsed: number;
+  reason: string;
+  status: CorrectionRequestStatus;
+  createdAt: Date;
+  reviewedAt?: Date | null;
+  reviewedBy?: string;
+  reviewNote?: string;
+  correctionTransactionId?: string;
+}

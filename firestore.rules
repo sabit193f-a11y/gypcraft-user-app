@@ -177,7 +177,7 @@ service cloud.firestore {
         ])
         && data.id == txId
         && data.storeId == storeId
-        && data.type in ['supply', 'sale', 'damage', 'payment', 'due_adjustment']
+        && data.type in ['supply', 'sale', 'damage', 'payment', 'due_adjustment', 'correction']
         && data.productId is string && data.productId.size() <= 64
         && data.productName is string && data.productName.size() <= 120
         && isNonNegativeNumber(data.quantity)

@@ -861,9 +861,12 @@ service cloud.firestore {
             || (incoming().transactionType in ['sale','damage','supply'] && isPositiveInt(incoming().quantity))
           )
           && isNonNegativeNumber(incoming().totalAmount)
-          && (incoming().transactionType == 'payment'
-            ? (incoming().dueDelta is int || incoming().dueDelta is float)
-            : isNonNegativeNumber(incoming().dueDelta))
+          && (
+            (incoming().transactionType == 'payment'
+              && (incoming().dueDelta is int || incoming().dueDelta is float))
+            || (incoming().transactionType in ['sale','damage','supply']
+              && isNonNegativeNumber(incoming().dueDelta))
+          )
           && isNonNegativeNumber(incoming().advanceUsed)
           && isNonEmptyString(incoming().reason, 5, 500)
           && incoming().status == 'pending'

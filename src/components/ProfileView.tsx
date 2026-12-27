@@ -17,6 +17,7 @@ import type { StoreAccount } from '../types/models';
 import { formatBDT, hashAppPin, isValidPin } from '../utils/ledger';
 import { PWAInstallButton } from './PWAInstallButton';
 import { StoreInitial } from './StoreInitial';
+import { LanguageSelector } from '../utils/language';
 
 interface ProfileViewProps {
   store: StoreAccount;
@@ -128,7 +129,7 @@ export function ProfileView({
   };
 
   return (
-    <div className="space-y-3 sm:space-y-6 max-w-3xl">
+    <div className="space-y-3 sm:space-y-6 max-w-3xl">\n      <LanguageSelector />
       <div className="flex items-center gap-3 sm:gap-4">
         <StoreInitial storeName={store.storeName} size="md" />
         <div className="min-w-0">

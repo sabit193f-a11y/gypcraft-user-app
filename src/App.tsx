@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import { GYPCRAFT_CATALOG, GYPCRAFT_WHATSAPP_NUMBER } from './constants/catalog';
 import { auth, testConnection } from './services/firebase';
-import { deleteStoreLogoObject, uploadStoreLogo } from './services/storeLogoService';
 import {
   fetchCatalogWithFallback,
   getPendingStoreInit,
@@ -24,7 +23,6 @@ import {
   updateStoreFcmToken,
   updateStorePin,
   updateStoreProfile,
-  updateStoreLogo,
 } from './services/storeService';
 import {
   loadDemoState,
@@ -461,39 +459,6 @@ export default function App() {
     showToast('success', 'Store profile updated.');
   };
 
-  const handleSaveLogo = async (file: File | null) => {
-    if (isDemo || !firebaseUser || !activeStore) {
-      throw new Error('Logo upload is available for registered stores only.');
-    }
-
-    const oldPath = activeStore.logoPath ?? '';
-    if (!file) {
-      await updateStoreLogo(firebaseUser.uid, '', '');
-      if (oldPath) {
-        try { await deleteStoreLogoObject(oldPath); } catch (error) {
-          console.warn('Old store logo could not be deleted:', error);
-        }
-      }
-      showToast('success', 'Store logo removed. Store initial is now displayed.');
-      return;
-    }
-
-    const uploaded = await uploadStoreLogo(firebaseUser.uid, file);
-    try {
-      await updateStoreLogo(firebaseUser.uid, uploaded.url, uploaded.path);
-    } catch (error) {
-      try { await deleteStoreLogoObject(uploaded.path); } catch { /* Keep the original save error. */ }
-      throw error;
-    }
-
-    if (oldPath && oldPath !== uploaded.path) {
-      try { await deleteStoreLogoObject(oldPath); } catch (error) {
-        console.warn('Previous store logo could not be deleted:', error);
-      }
-    }
-    showToast('success', 'Store logo updated.');
-  };
-
   const handleSavePin = async (pinHash: string, pinEnabled: boolean) => {
     if (isDemo) {
       setDemoState((prev) => ({
@@ -796,7 +761,6 @@ export default function App() {
                   isDemo={isDemo}
                   onSaveProfile={handleSaveProfile}
                   onSavePin={handleSavePin}
-                  onSaveLogo={handleSaveLogo}
                   onResetDemo={() => {
                     setDemoState(resetDemoState());
                     showToast('success', 'Demo sample data reset.');

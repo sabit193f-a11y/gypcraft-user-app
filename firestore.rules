@@ -853,18 +853,29 @@ service cloud.firestore {
           && incoming().id == requestId
           && incoming().storeId == storeId
           && incoming().transactionId is string
-          && incoming().transactionType in ['sale','damage']
-          && incoming().productId is string
+          && incoming().transactionType in ['sale','damage','supply','payment']
+          && incoming().productId is string && incoming().productId.size() <= 64
           && isNonEmptyString(incoming().productName, 1, 120)
-          && isPositiveInt(incoming().quantity)
+          && (
+            (incoming().transactionType == 'payment' && incoming().quantity == 0)
+            || (incoming().transactionType in ['sale','damage','supply'] && isPositiveInt(incoming().quantity))
+          )
           && isNonNegativeNumber(incoming().totalAmount)
-          && isNonNegativeNumber(incoming().dueDelta)
+          && (incoming().transactionType == 'payment'
+            ? (incoming().dueDelta is int || incoming().dueDelta is float)
+            : isNonNegativeNumber(incoming().dueDelta))
           && isNonNegativeNumber(incoming().advanceUsed)
           && isNonEmptyString(incoming().reason, 5, 500)
           && incoming().status == 'pending'
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/stores/$(storeId)/transactions/$(incoming().transactionId))
-          && get(/databases/$(database)/documents/stores/$(storeId)/transactions/$(incoming().transactionId)).data.type == incoming().transactionType;
+          && get(/databases/$(database)/documents/stores/$(storeId)/transactions/$(incoming().transactionId)).data.type == incoming().transactionType
+          && get(/databases/$(database)/documents/stores/$(storeId)/transactions/$(incoming().transactionId)).data.productId == incoming().productId
+          && get(/databases/$(database)/documents/stores/$(storeId)/transactions/$(incoming().transactionId)).data.productName == incoming().productName
+          && get(/databases/$(database)/documents/stores/$(storeId)/transactions/$(incoming().transactionId)).data.quantity == incoming().quantity
+          && get(/databases/$(database)/documents/stores/$(storeId)/transactions/$(incoming().transactionId)).data.totalAmount == incoming().totalAmount
+          && get(/databases/$(database)/documents/stores/$(storeId)/transactions/$(incoming().transactionId)).data.dueDelta == incoming().dueDelta
+          && get(/databases/$(database)/documents/stores/$(storeId)/transactions/$(incoming().transactionId)).data.advanceUsed == incoming().advanceUsed;
         allow update: if isValidId(storeId) && isValidId(requestId) && isAdmin()
           && existing().status == 'pending'
           && incoming().diff(existing()).affectedKeys().hasOnly(['status','reviewedAt','reviewedBy','reviewNote','correctionTransactionId'])

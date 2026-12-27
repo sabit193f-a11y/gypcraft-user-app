@@ -168,12 +168,12 @@ service cloud.firestore {
       return data.keys().hasAll([
           'id', 'storeId', 'type', 'productId', 'productName', 'quantity',
           'unitPrice', 'totalAmount', 'dueDelta', 'advanceUsed',
-          'paymentArrangement', 'note', 'createdBy', 'createdAt', 'globalSupplyDeducted'
+          'paymentArrangement', 'note', 'createdBy', 'createdAt'
         ])
         && data.keys().hasOnly([
           'id', 'storeId', 'type', 'productId', 'productName', 'quantity',
           'unitPrice', 'totalAmount', 'dueDelta', 'advanceUsed',
-          'paymentArrangement', 'note', 'createdBy', 'createdAt'
+          'paymentArrangement', 'note', 'createdBy', 'createdAt', 'globalSupplyDeducted'
         ])
         && data.id == txId
         && data.storeId == storeId

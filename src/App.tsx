@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { GYPCRAFT_CATALOG, GYPCRAFT_WHATSAPP_NUMBER } from './constants/catalog';
 import { auth, testConnection } from './services/firebase';
+import { sendOwnerPushEvent } from './services/messaging';
 import {
   createCorrectionRequest,
   fetchCatalogWithFallback,
@@ -187,6 +188,7 @@ export default function App() {
         }
 
         if (cancelled) return;
+        void sendOwnerPushEvent('registration', firebaseUser.uid);
         let firstLoad = true;
         unsubscribeStore = subscribeStoreData(firebaseUser.uid, {
           onStore: (s) => {
@@ -437,13 +439,14 @@ export default function App() {
       return;
     }
     if (!firebaseUser || !activeStore) return;
-    await logRestockOrderDraft({
+    const orderId = await logRestockOrderDraft({
       storeId: firebaseUser.uid,
       storeName: activeStore.storeName,
       itemsSummary: params.itemsSummary,
       totalUnits: params.totalUnits,
       estimatedTotal: params.estimatedTotal,
     });
+    void sendOwnerPushEvent('restock', orderId);
   };
 
   const handleSaveProfile = async (updates: {
@@ -770,6 +773,7 @@ export default function App() {
                   onCreateRequest={async (transaction, reason) => {
                     if (isDemo || !firebaseUser) throw new Error('Please sign in to send a correction request.');
                     await createCorrectionRequest({ storeId: firebaseUser.uid, storeName: activeStore.storeName, transaction, reason });
+                    void sendOwnerPushEvent('correction', `cor_${transaction.id}`);
                     showToast('success', 'Correction request sent to Admin.');
                   }}
                 />

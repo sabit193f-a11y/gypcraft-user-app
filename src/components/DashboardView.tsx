@@ -21,6 +21,7 @@ import { PAYMENT_ARRANGEMENT_LABELS } from '../constants/catalog';
 import type { ProductWithStock, StoreAccount, StoreTransaction } from '../types/models';
 import { formatBDT, formatShortDate, getBestSellingProducts } from '../utils/ledger';
 import { ProductImage } from './ProductImage';
+import { StoreInitial } from './StoreInitial';
 
 interface DashboardViewProps {
   store: StoreAccount;
@@ -87,9 +88,12 @@ export function DashboardView({
           <p className="text-xs sm:text-sm text-[#5A665F]">
             Welcome back, {store.ownerName}
           </p>
-          <h1 className="font-display text-xl sm:text-3xl font-semibold text-[#1A241E] mt-0.5 text-balance leading-tight">
-            {store.storeName}
-          </h1>
+          <div className="flex items-center gap-2.5 mt-1">
+            <StoreInitial storeName={store.storeName} size="md" />
+            <h1 className="font-display text-xl sm:text-3xl font-semibold text-[#1A241E] text-balance leading-tight">
+              {store.storeName}
+            </h1>
+          </div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-[#5A665F] mt-1">
             <span>{arrangementInfo.shortLabel}</span>
             {store.advanceBalance > 0 && (

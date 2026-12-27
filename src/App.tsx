@@ -52,6 +52,7 @@ import { OfflineBanner } from './components/OfflineBanner';
 import { PinLockScreen } from './components/PinLockScreen';
 import { ProductsView } from './components/ProductsView';
 import { ProfileView } from './components/ProfileView';
+import { StoreInitial } from './components/StoreInitial';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { RestockView } from './components/RestockView';
 import { SellModal } from './components/SellModal';
@@ -660,11 +661,14 @@ export default function App() {
 
           <div className="pt-4 border-t border-[#EFEAE0] space-y-3">
             <PWAInstallButton compact />
-            <div className="px-2">
-              <p className="text-xs font-semibold text-[#1A241E] truncate">{activeStore.storeName}</p>
-              <p className="text-[11px] text-[#5A665F] truncate">
-                {orders.length > 0 ? `${orders.length} restock drafts` : activeStore.ownerName}
-              </p>
+            <div className="px-2 flex items-center gap-2.5 min-w-0">
+              <StoreInitial storeName={activeStore.storeName} size="sm" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#1A241E] truncate">{activeStore.storeName}</p>
+                <p className="text-[11px] text-[#5A665F] truncate">
+                  {orders.length > 0 ? `${orders.length} restock drafts` : activeStore.ownerName}
+                </p>
+              </div>
             </div>
           </div>
         </aside>

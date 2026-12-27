@@ -52,7 +52,7 @@ export function CorrectionRequestsView({ transactions, requests, isDemo, onCreat
 
       <section className="rounded-2xl border border-[#E5DDD0] bg-white p-4 sm:p-5 space-y-3">
         <h2 className="font-semibold text-[#1A241E]">New Request</h2>
-        <label className="block text-xs font-medium text-[#5A665F]">Choose a Sale or Damage entry</label>
+        <label className="block text-xs font-medium text-[#5A665F]">Choose a transaction to correct</label>
         <select value={selectedId} onChange={(e) => { setSelectedId(e.target.value); setError(''); }} disabled={isDemo || eligible.length === 0} className="w-full rounded-xl border border-[#D8CEBE] bg-white px-3 py-3 text-sm text-[#1A241E]">
           <option value="">Select transaction</option>
           {eligible.map((tx) => <option key={tx.id} value={tx.id}>{tx.type === 'sale' ? 'Sale' : tx.type === 'damage' ? 'Damage' : tx.type === 'supply' ? 'Supply' : 'Payment'} · {tx.productName} · {tx.quantity > 0 ? `Qty ${tx.quantity}` : formatBDT(tx.totalAmount)} · {formatDateTime(tx.createdAt)}</option>)}

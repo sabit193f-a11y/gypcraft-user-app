@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Package,
   Scale,
+  RotateCcw,
   Wallet,
 } from 'lucide-react';
 import type { StorePayment, StoreTransaction, TransactionType } from '../types/models';
@@ -25,6 +26,7 @@ const TYPE_FILTERS: { value: TransactionType | 'all'; label: string }[] = [
   { value: 'damage', label: 'Damaged' },
   { value: 'payment', label: 'Payments' },
   { value: 'due_adjustment', label: 'Adjustments' },
+  { value: 'correction', label: 'Corrections' },
 ];
 
 const DATE_FILTERS: { value: 'all' | 'today' | '7d' | '30d'; label: string }[] = [
@@ -40,6 +42,7 @@ const TYPE_META: Record<TransactionType, { label: string; bg: string; iconColor:
   damage: { label: 'Damaged', bg: 'bg-[#FDF2F0]', iconColor: 'text-[#8B2E1E]' },
   payment: { label: 'Payment Received', bg: 'bg-[#E8F0EC]', iconColor: 'text-[#1B4332]' },
   due_adjustment: { label: 'Due Adjustment', bg: 'bg-[#F2ECE1]', iconColor: 'text-[#5A665F]' },
+  correction: { label: 'Correction', bg: 'bg-[#E8F0EC]', iconColor: 'text-[#1B4332]' },
 };
 
 export function HistoryView({
@@ -187,6 +190,8 @@ export function HistoryView({
                         <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       ) : tx.type === 'due_adjustment' ? (
                         <Scale className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                      ) : tx.type === 'correction' ? (
+                        <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       ) : (
                         <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       )}
@@ -217,6 +222,10 @@ export function HistoryView({
                       ) : tx.type === 'supply' ? (
                         <p className="font-mono text-xs sm:text-sm font-semibold text-[#7F5D1D] tabular-nums">
                           +{tx.quantity} units
+                        </p>
+                      ) : tx.type === 'correction' ? (
+                        <p className="font-mono text-xs sm:text-sm font-semibold text-[#1B4332] tabular-nums">
+                          −{formatBDT(tx.totalAmount)}
                         </p>
                       ) : (
                         <p className="font-mono text-xs sm:text-sm font-semibold text-[#1A241E] tabular-nums">

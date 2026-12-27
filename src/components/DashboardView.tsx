@@ -40,6 +40,7 @@ const TX_TYPE_LABEL: Record<StoreTransaction['type'], string> = {
   damage: 'Damaged',
   payment: 'Payment',
   due_adjustment: 'Adjustment',
+  correction: 'Correction',
 };
 
 function shortChartLabel(name: string): string {

@@ -62,7 +62,7 @@ export function ProfileView({
   const [pinError, setPinError] = useState('');
 
   const arrangement = PAYMENT_ARRANGEMENT_LABELS[store.paymentArrangement];
-  const storeInitial = store.storeName.trim().split(/\\s+/)[0]?.charAt(0).toUpperCase() || 'S';
+  const storeInitial = store.storeName.trim().split(/\s+/)[0]?.charAt(0).toUpperCase() || 'S';
 
   const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

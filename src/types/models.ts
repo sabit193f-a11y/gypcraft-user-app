@@ -2,7 +2,7 @@ export type PaymentArrangement = 'pay_after_sale' | 'partial_advance' | 'prepaid
 
 export type TransactionType = 'supply' | 'sale' | 'damage' | 'payment' | 'due_adjustment' | 'correction';
 
-export type NotificationCategory = 'supply' | 'payment' | 'due' | 'order' | 'announcement';
+export type NotificationCategory = 'supply' | 'payment' | 'due' | 'order' | 'correction' | 'announcement';
 
 export type RestockOrderStatus = 'whatsapp_draft' | 'confirmed' | 'dispatched' | 'cancelled';
 

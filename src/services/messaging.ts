@@ -1,5 +1,30 @@
 import { getMessaging, getToken, isSupported } from 'firebase/messaging';
-import { firebaseApp } from './firebase';
+import { auth, firebaseApp } from './firebase';
+
+const PUSH_WORKER_URL = 'https://gypcraft-push.sabit-193f.workers.dev';
+
+async function getFcmServiceWorker(): Promise<ServiceWorkerRegistration> {
+  if (!('serviceWorker' in navigator)) {
+    throw new Error('This browser does not support background notifications.');
+  }
+  const registration = await navigator.serviceWorker.register(
+    '/fcm/firebase-messaging-sw.js',
+    { scope: '/fcm/' }
+  );
+  if (!registration.active) {
+    const installing = registration.installing || registration.waiting;
+    if (installing) {
+      await new Promise<void>((resolve, reject) => {
+        if (installing.state === 'activated') return resolve();
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'activated') resolve();
+          if (installing.state === 'redundant') reject(new Error('Notification service worker could not start.'));
+        });
+      });
+    }
+  }
+  return registration;
+}
 
 export async function checkPushSupport(): Promise<boolean> {
   try {
@@ -28,17 +53,17 @@ export async function requestBrowserNotificationPermission(): Promise<{
         : 'Notifications are not supported in this browser.',
     };
   }
+
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') {
     return { granted: false, token: null, message: 'Notification permission was denied.' };
   }
 
-  const supported = await checkPushSupport();
-  if (!supported) {
+  if (!(await checkPushSupport())) {
     return {
       granted: true,
       token: null,
-      message: 'In-app and browser alerts are enabled. Firebase Cloud Messaging requires HTTPS push support.',
+      message: 'This browser cannot receive background push notifications. Install the app from your browser and try again.',
     };
   }
 
@@ -48,21 +73,51 @@ export async function requestBrowserNotificationPermission(): Promise<{
       return {
         granted: true,
         token: null,
-        message: 'Browser alerts enabled. Add VITE_FIREBASE_VAPID_KEY for background FCM push delivery.',
+        message: 'Notification permission is on. Add the Firebase Web Push VAPID key to the app environment to finish setup.',
       };
     }
+    const registration = await getFcmServiceWorker();
     const messaging = getMessaging(firebaseApp);
-    const token = await getToken(messaging, { vapidKey });
+    const token = await getToken(messaging, {
+      vapidKey,
+      serviceWorkerRegistration: registration,
+    });
     return {
       granted: true,
       token: token || null,
-      message: token ? 'Push notifications connected via Firebase Cloud Messaging.' : 'Browser notifications enabled.',
+      message: token
+        ? 'Push notifications are ready on this device.'
+        : 'Browser notifications are enabled, but no FCM token was created.',
     };
-  } catch {
+  } catch (error) {
     return {
       granted: true,
       token: null,
-      message: 'In-app alerts enabled. Background push requires a configured VAPID key.',
+      message: error instanceof Error ? error.message : 'Could not connect background push notifications.',
     };
+  }
+}
+
+export async function sendOwnerPushEvent(
+  eventType: 'registration' | 'correction' | 'restock',
+  eventId: string
+): Promise<void> {
+  try {
+    const user = auth.currentUser;
+    if (!user) return;
+    const idToken = await user.getIdToken();
+    const response = await fetch(PUSH_WORKER_URL + '/owner/notify-admin', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + idToken,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ eventType, eventId }),
+    });
+    if (!response.ok) {
+      console.warn('Admin push notification was not delivered:', response.status, (await response.text()).slice(0, 250));
+    }
+  } catch (error) {
+    console.warn('Admin push request failed; the store action remains saved.', error);
   }
 }

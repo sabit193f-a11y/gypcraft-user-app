@@ -730,7 +730,6 @@ export default function App() {
             <div key={showRestock ? 'restock' : activeTab} className="gc-page-in">
               {showRestock ? (
                 <RestockView
-                  store={activeStore}
                   products={productsWithStock}
                   onBack={() => setShowRestock(false)}
                   onLogDraft={handleLogRestockDraft}

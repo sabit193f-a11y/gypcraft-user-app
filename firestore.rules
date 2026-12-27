@@ -504,10 +504,10 @@ service cloud.firestore {
           && incoming().id == requestId
           && incoming().storeId == storeId
           && incoming().transactionId is string
-          && incoming().transactionType in ['sale','damage']
+          && incoming().transactionType in ['sale','damage','supply','payment']
           && incoming().productId is string
           && isNonEmptyString(incoming().productName, 1, 120)
-          && isPositiveInt(incoming().quantity)
+          && ((incoming().transactionType == 'payment' && incoming().quantity == 0 && incoming().productId == '') || (incoming().transactionType != 'payment' && isPositiveInt(incoming().quantity)))
           && isNonNegativeNumber(incoming().totalAmount)
           && isNonNegativeNumber(incoming().dueDelta)
           && isNonNegativeNumber(incoming().advanceUsed)

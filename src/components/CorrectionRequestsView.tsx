@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock3, Send, XCircle } from 'lucide-react';
-import type { CorrectionRequest, StoreAccount, StoreTransaction } from '../types/models';
+import type { CorrectionRequest, StoreTransaction } from '../types/models';
 import { formatBDT, formatDateTime } from '../utils/ledger';
 
 interface Props {
   transactions: StoreTransaction[];
   requests: CorrectionRequest[];
-  store: StoreAccount;
   isDemo: boolean;
   onCreateRequest: (transaction: StoreTransaction, reason: string) => Promise<void>;
 }
@@ -17,7 +16,7 @@ const STATUS: Record<CorrectionRequest['status'], { label: string; className: st
   rejected: { label: 'Rejected', className: 'bg-rose-50 text-rose-800 border-rose-200' },
 };
 
-export function CorrectionRequestsView({ transactions, requests, store, isDemo, onCreateRequest }: Props) {
+export function CorrectionRequestsView({ transactions, requests, isDemo, onCreateRequest }: Props) {
   const [selectedId, setSelectedId] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);

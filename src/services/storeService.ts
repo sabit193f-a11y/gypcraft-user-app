@@ -54,8 +54,6 @@ function mapStoreDoc(data: Record<string, unknown>, fallbackId: string): StoreAc
     email: String(data.email ?? ''),
     phone: String(data.phone ?? ''),
     address: String(data.address ?? ''),
-    logoUrl: typeof data.logoUrl === 'string' ? data.logoUrl : '',
-    logoPath: typeof data.logoPath === 'string' ? data.logoPath : '',
     paymentArrangement: (data.paymentArrangement as PaymentArrangement) ?? 'pay_after_sale',
     outstandingDue: Number(data.outstandingDue ?? 0),
     advanceBalance: Number(data.advanceBalance ?? 0),
@@ -652,23 +650,6 @@ export async function updateStoreProfile(
       ownerName: updates.ownerName.trim().slice(0, 100),
       phone: updates.phone.trim().slice(0, 24),
       address: updates.address.trim().slice(0, 250),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function updateStoreLogo(
-  storeId: string,
-  logoUrl: string,
-  logoPath: string
-): Promise<void> {
-  const path = `stores/${storeId}`;
-  try {
-    await updateDoc(doc(db, path), {
-      logoUrl: logoUrl.slice(0, 2048),
-      logoPath: logoPath.slice(0, 256),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

@@ -730,6 +730,7 @@ export default function App() {
             <div key={showRestock ? 'restock' : activeTab} className="gc-page-in">
               {showRestock ? (
                 <RestockView
+                  store={activeStore}
                   products={productsWithStock}
                   onBack={() => setShowRestock(false)}
                   onLogDraft={handleLogRestockDraft}
@@ -737,6 +738,7 @@ export default function App() {
                 />
               ) : activeTab === 'home' ? (
                 <DashboardView
+                  store={activeStore}
                   products={productsWithStock}
                   transactions={activeTransactions}
                   onOpenSell={(pid) => setSellProductId(pid ?? '')}

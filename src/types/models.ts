@@ -122,7 +122,7 @@ export interface CorrectionRequest {
   storeId: string;
   storeName: string;
   transactionId: string;
-  transactionType: 'sale' | 'damage';
+  transactionType: 'sale' | 'damage' | 'supply' | 'payment';
   productId: string;
   productName: string;
   quantity: number;

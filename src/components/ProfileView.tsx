@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   AlertCircle,
+  ImagePlus,
   Loader2,
   Lock,
   LogOut,
@@ -8,6 +9,7 @@ import {
   RotateCcw,
   Save,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import {
   GYPCRAFT_WHATSAPP_DISPLAY,
@@ -15,7 +17,6 @@ import {
 } from '../constants/catalog';
 import type { StoreAccount } from '../types/models';
 import { formatBDT, hashAppPin, isValidPin } from '../utils/ledger';
-import { BrandLogo } from './BrandLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface ProfileViewProps {
@@ -28,6 +29,7 @@ interface ProfileViewProps {
     address: string;
   }) => Promise<void>;
   onSavePin: (pinHash: string, pinEnabled: boolean) => Promise<void>;
+  onSaveLogo: (file: File | null) => Promise<void>;
   onResetDemo?: () => void;
   onLockNow: () => void;
   onLogout: () => void;
@@ -38,6 +40,7 @@ export function ProfileView({
   isDemo,
   onSaveProfile,
   onSavePin,
+  onSaveLogo,
   onResetDemo,
   onLockNow,
   onLogout,
@@ -48,6 +51,9 @@ export function ProfileView({
   const [address, setAddress] = useState(store.address);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
+  const [savingLogo, setSavingLogo] = useState(false);
+  const [logoError, setLogoError] = useState('');
+  const [logoPreviewFailed, setLogoPreviewFailed] = useState(false);
 
   // PIN form state
   const [newPin, setNewPin] = useState('');
@@ -56,6 +62,36 @@ export function ProfileView({
   const [pinError, setPinError] = useState('');
 
   const arrangement = PAYMENT_ARRANGEMENT_LABELS[store.paymentArrangement];
+  const storeInitial = store.storeName.trim().split(/\\s+/)[0]?.charAt(0).toUpperCase() || 'S';
+
+  const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLogoError('');
+    setSavingLogo(true);
+    try {
+      await onSaveLogo(file);
+      setLogoPreviewFailed(false);
+    } catch (err) {
+      setLogoError(err instanceof Error ? err.message : 'Unable to upload logo.');
+    } finally {
+      setSavingLogo(false);
+    }
+  };
+
+  const handleRemoveLogo = async () => {
+    setLogoError('');
+    setSavingLogo(true);
+    try {
+      await onSaveLogo(null);
+      setLogoPreviewFailed(false);
+    } catch (err) {
+      setLogoError(err instanceof Error ? err.message : 'Unable to remove logo.');
+    } finally {
+      setSavingLogo(false);
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,7 +166,13 @@ export function ProfileView({
   return (
     <div className="space-y-3 sm:space-y-6 max-w-3xl">
       <div className="flex items-center gap-3 sm:gap-4">
-        <BrandLogo size="md" />
+        <div className="w-11 h-11 rounded-full border border-[#DFC99B] bg-[#1B4332] overflow-hidden shrink-0 flex items-center justify-center">
+          {store.logoUrl && !logoPreviewFailed ? (
+            <img src={store.logoUrl} alt={`${store.storeName} logo`} className="w-full h-full object-contain bg-white" onError={() => setLogoPreviewFailed(true)} />
+          ) : (
+            <span className="text-lg font-bold text-white">{storeInitial}</span>
+          )}
+        </div>
         <div className="min-w-0">
           <h1 className="font-display text-xl sm:text-3xl font-semibold text-[#1A241E] truncate leading-tight">
             {store.storeName}
@@ -164,6 +206,51 @@ export function ProfileView({
         <h2 className="font-display text-lg sm:text-xl font-semibold text-[#1A241E]">
           Store Profile
         </h2>
+
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[#E5DDD0] bg-[#FAF7F2] p-3">
+          <div className="w-16 h-16 rounded-xl overflow-hidden border border-[#DFC99B] bg-[#1B4332] flex items-center justify-center shrink-0">
+            {store.logoUrl && !logoPreviewFailed ? (
+              <img
+                src={store.logoUrl}
+                alt={`${store.storeName} logo`}
+                className="w-full h-full object-contain bg-white"
+                onError={() => setLogoPreviewFailed(true)}
+              />
+            ) : (
+              <span className="text-2xl font-bold text-white">{storeInitial}</span>
+            )}
+          </div>
+          <div className="flex-1 min-w-[150px]">
+            <p className="text-sm font-semibold text-[#1A241E]">Store Logo</p>
+            <p className="text-xs text-[#5A665F] mt-0.5">Upload a PNG, JPG, WEBP, or GIF (max 2 MB).</p>
+            <div className="flex flex-wrap gap-2 mt-2">
+              <label className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#1B4332] text-white text-xs font-semibold cursor-pointer ${savingLogo || isDemo ? 'opacity-50 pointer-events-none' : ''}`}>
+                {savingLogo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImagePlus className="w-3.5 h-3.5" />}
+                {store.logoUrl ? 'Change Logo' : 'Upload Logo'}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={(e) => void handleLogoChange(e)}
+                  disabled={savingLogo || isDemo}
+                  className="sr-only"
+                />
+              </label>
+              {store.logoUrl && (
+                <button
+                  type="button"
+                  onClick={() => void handleRemoveLogo()}
+                  disabled={savingLogo || isDemo}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg border border-[#E5B9B0] text-[#8B2E1E] text-xs font-semibold disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Remove
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        {logoError && <p role="alert" className="text-xs text-[#8B2E1E]">{logoError}</p>}
+        {isDemo && <p className="text-xs text-[#7F5D1D]">Logo upload is available for registered stores.</p>}
 
         {profileError && (
           <div role="alert" className="rounded-xl bg-[#FDF2F0] border border-[#F2C7BF] p-2.5 sm:p-3 flex items-start gap-2 text-xs sm:text-sm text-[#7A271A]">

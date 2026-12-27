@@ -48,6 +48,8 @@ export function NotificationsView({
       if (res.token) {
         await onSaveFcmToken(res.token);
       }
+    } catch (error) {
+      setPushMessage(error instanceof Error ? error.message : 'Could not enable push alerts.');
     } finally {
       setEnablingPush(false);
     }

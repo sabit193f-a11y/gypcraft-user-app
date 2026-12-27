@@ -26,6 +26,8 @@ export interface StoreAccount {
   email: string;
   phone: string;
   address: string;
+  logoUrl?: string;
+  logoPath?: string;
   paymentArrangement: PaymentArrangement;
   outstandingDue: number;
   advanceBalance: number;

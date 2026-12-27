@@ -764,7 +764,6 @@ export default function App() {
                 <CorrectionRequestsView
                   transactions={activeTransactions}
                   requests={isDemo ? [] : correctionRequests}
-                  store={activeStore}
                   isDemo={isDemo}
                   onCreateRequest={async (transaction, reason) => {
                     if (isDemo || !firebaseUser) throw new Error('Please sign in to send a correction request.');

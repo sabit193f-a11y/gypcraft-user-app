@@ -1,0 +1,74 @@
+import fs from 'node:fs';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+
+const projectId = 'demo-gypcraft-rules';
+const env = await initializeTestEnvironment({
+  projectId,
+  firestore: { rules: fs.readFileSync('firestore.rules', 'utf8') },
+});
+
+const ownerUid = 'owner_test_1';
+const otherUid = 'owner_test_2';
+const adminUid = 'admin_test_1';
+const storeId = ownerUid;
+const disabledStoreId = 'owner_disabled_1';
+const txId = 'damage_tx_1';
+const requestId = 'correction_req_1';
+
+const originalTx = {
+  id: txId, storeId, type: 'damage', productId: 'product_1',
+  productName: 'Test Product', quantity: 2, unitPrice: 0,
+  totalAmount: 0, dueDelta: 0, advanceUsed: 0,
+  paymentArrangement: 'pay_after_sale', note: '', createdBy: ownerUid,
+  createdAt: new Date(),
+};
+
+const requestData = (id = requestId) => ({
+  id, storeId, storeName: 'Test Store', transactionId: txId,
+  transactionType: 'damage', productId: 'product_1',
+  productName: 'Test Product', quantity: 2, totalAmount: 0,
+  dueDelta: 0, advanceUsed: 0, reason: 'Entered wrong damage quantity',
+  status: 'pending', createdAt: serverTimestamp(),
+});
+
+try {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'stores', storeId), { accountStatus: 'active' });
+    await setDoc(doc(db, 'stores', disabledStoreId), { accountStatus: 'disabled' });
+    await setDoc(doc(db, 'stores', storeId, 'transactions', txId), originalTx);
+    await setDoc(doc(db, 'admins', adminUid), { role: 'admin' });
+  });
+
+  const ownerDb = env.authenticatedContext(ownerUid).firestore();
+  await assertSucceeds(setDoc(doc(ownerDb, 'stores', storeId, 'correctionRequests', requestId), requestData()));
+  await assertSucceeds(getDoc(doc(ownerDb, 'stores', storeId, 'correctionRequests', requestId)));
+  await assertFails(updateDoc(doc(ownerDb, 'stores', storeId, 'correctionRequests', requestId), { reason: 'tampered' }));
+  await assertFails(deleteDoc(doc(ownerDb, 'stores', storeId, 'correctionRequests', requestId)));
+
+  const otherDb = env.authenticatedContext(otherUid).firestore();
+  await assertFails(setDoc(doc(otherDb, 'stores', storeId, 'correctionRequests', 'cross_store_req'), requestData('cross_store_req')));
+
+  const disabledDb = env.authenticatedContext(disabledStoreId).firestore();
+  await assertFails(setDoc(doc(disabledDb, 'stores', disabledStoreId, 'correctionRequests', 'disabled_req'), {
+    ...requestData('disabled_req'), storeId: disabledStoreId, transactionId: 'missing_tx',
+  }));
+
+  const adminDb = env.authenticatedContext(adminUid).firestore();
+  await assertSucceeds(updateDoc(doc(adminDb, 'stores', storeId, 'correctionRequests', requestId), {
+    status: 'rejected', reviewedAt: serverTimestamp(), reviewedBy: adminUid, reviewNote: 'Reviewed in emulator',
+  }));
+  await assertFails(updateDoc(doc(adminDb, 'stores', storeId, 'correctionRequests', requestId), {
+    status: 'approved', reviewedAt: serverTimestamp(), reviewedBy: adminUid,
+    reviewNote: 'Second review', correctionTransactionId: 'correction_tx_2',
+  }));
+
+  console.log('PASS: owner request, owner read, owner immutability, cross-store denial, disabled-store denial, admin review, repeat-review denial');
+} finally {
+  await env.cleanup();
+}

@@ -737,7 +737,6 @@ export default function App() {
                 />
               ) : activeTab === 'home' ? (
                 <DashboardView
-                  store={activeStore}
                   products={productsWithStock}
                   transactions={activeTransactions}
                   onOpenSell={(pid) => setSellProductId(pid ?? '')}

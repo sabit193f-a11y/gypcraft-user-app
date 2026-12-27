@@ -31,7 +31,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: npm ci
+      - run: npm ci --legacy-peer-deps
       - name: Install isolated rules-test tools
         run: npm install --no-save --package-lock=false --legacy-peer-deps firebase-tools @firebase/rules-unit-testing firebase
       - name: Compile rules and run isolated emulator security tests

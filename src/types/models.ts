@@ -71,6 +71,7 @@ export interface StoreTransaction {
   note: string;
   createdBy: string;
   createdAt: Date;
+  globalSupplyDeducted?: boolean;
 }
 
 export interface StorePayment {

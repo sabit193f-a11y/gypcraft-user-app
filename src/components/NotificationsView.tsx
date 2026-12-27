@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Bell,
   CheckCheck,
+  ClipboardCheck,
   Megaphone,
   Package,
   Scale,
@@ -24,6 +25,7 @@ const CAT_META: Record<NotificationCategory, { label: string; bg: string; iconCo
   payment: { label: 'Payment', bg: 'bg-[#E8F0EC]', iconColor: 'text-[#1B4332]' },
   due: { label: 'Due Update', bg: 'bg-[#FDF2F0]', iconColor: 'text-[#8B2E1E]' },
   order: { label: 'Order Status', bg: 'bg-[#F2ECE1]', iconColor: 'text-[#1A241E]' },
+  correction: { label: 'Correction Update', bg: 'bg-[#E8F0EC]', iconColor: 'text-[#1B4332]' },
   announcement: { label: 'Announcement', bg: 'bg-[#E8F0EC]', iconColor: 'text-[#1B4332]' },
 };
 
@@ -127,6 +129,8 @@ export function NotificationsView({
                     <Scale className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   ) : notif.category === 'order' ? (
                     <Truck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  ) : notif.category === 'correction' ? (
+                    <ClipboardCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   ) : (
                     <Megaphone className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   )}

@@ -1,0 +1,39 @@
+name: Firestore Rules Security Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'firestore.rules'
+      - 'scripts/test-firestore-rules.mjs'
+      - '.github/workflows/firestore-rules.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'firestore.rules'
+      - 'scripts/test-firestore-rules.mjs'
+      - '.github/workflows/firestore-rules.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firestore-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Install isolated rules-test tools
+        run: npm install --no-save --package-lock=false firebase-tools @firebase/rules-unit-testing firebase
+      - name: Compile rules and run isolated emulator security tests
+        run: npx firebase emulators:exec --only firestore --project demo-gypcraft-rules "node scripts/test-firestore-rules.mjs"

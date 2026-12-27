@@ -1,6 +1,6 @@
 export type PaymentArrangement = 'pay_after_sale' | 'partial_advance' | 'prepaid';
 
-export type TransactionType = 'supply' | 'sale' | 'damage' | 'payment' | 'due_adjustment';
+export type TransactionType = 'supply' | 'sale' | 'damage' | 'payment' | 'due_adjustment' | 'correction';
 
 export type NotificationCategory = 'supply' | 'payment' | 'due' | 'order' | 'announcement';
 

@@ -414,7 +414,7 @@ export function subscribeStoreData(
             storeId: String(data.storeId ?? storeId),
             storeName: String(data.storeName ?? ''),
             transactionId: String(data.transactionId ?? ''),
-            transactionType: data.transactionType === 'damage' ? 'damage' as const : 'sale' as const,
+            transactionType: data.transactionType === 'damage' ? 'damage' as const : data.transactionType === 'supply' ? 'supply' as const : data.transactionType === 'payment' ? 'payment' as const : 'sale' as const,
             productId: String(data.productId ?? ''),
             productName: String(data.productName ?? ''),
             quantity: Number(data.quantity ?? 0),
@@ -479,7 +479,7 @@ export async function createCorrectionRequest(params: {
 }): Promise<void> {
   const tx = params.transaction;
   const reason = params.reason.trim().slice(0, 500);
-  if (!['sale', 'damage'].includes(tx.type)) throw new Error('Only sale and damage entries can be requested for correction here.');
+  if (!['sale', 'damage', 'supply', 'payment'].includes(tx.type)) throw new Error('This transaction type cannot be requested for correction.');
   if (reason.length < 5) throw new Error('Please explain the mistake (at least 5 characters).');
   const requestId = `cor_${tx.id}`;
   const requestRef = doc(db, 'stores', params.storeId, 'correctionRequests', requestId);
@@ -490,7 +490,7 @@ export async function createCorrectionRequest(params: {
       if (requestSnap.exists()) throw new Error('A correction request already exists for this transaction.');
       if (!originalSnap.exists()) throw new Error('Original transaction was not found.');
       const original = originalSnap.data();
-      if (original.storeId !== params.storeId || !['sale', 'damage'].includes(String(original.type))) {
+      if (original.storeId !== params.storeId || !['sale', 'damage', 'supply', 'payment'].includes(String(original.type))) {
         throw new Error('This transaction cannot be corrected through this request.');
       }
       firestoreTx.set(requestRef, {

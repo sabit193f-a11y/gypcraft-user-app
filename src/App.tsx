@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   Bell,
   Clock,
+  ClipboardCheck,
   Home,
   Loader2,
   Package,
@@ -12,6 +13,7 @@ import {
 import { GYPCRAFT_CATALOG, GYPCRAFT_WHATSAPP_NUMBER } from './constants/catalog';
 import { auth, testConnection } from './services/firebase';
 import {
+  createCorrectionRequest,
   fetchCatalogWithFallback,
   getPendingStoreInit,
   initializeNewStoreAccount,
@@ -32,6 +34,7 @@ import {
 } from './services/demoData';
 import type {
   CatalogProduct,
+  CorrectionRequest,
   ProductWithStock,
   RestockOrder,
   StoreAccount,
@@ -47,6 +50,7 @@ import { DamageModal } from './components/DamageModal';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HistoryView } from './components/HistoryView';
+import { CorrectionRequestsView } from './components/CorrectionRequestsView';
 import { NotificationsView } from './components/NotificationsView';
 import { OfflineBanner } from './components/OfflineBanner';
 import { PinLockScreen } from './components/PinLockScreen';
@@ -58,12 +62,13 @@ import { RestockView } from './components/RestockView';
 import { SellModal } from './components/SellModal';
 import { Toast, type ToastMessage } from './components/Toast';
 
-type NavTab = 'home' | 'products' | 'history' | 'notifications' | 'profile';
+type NavTab = 'home' | 'products' | 'history' | 'corrections' | 'notifications' | 'profile';
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Home }[] = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'products', label: 'Products', icon: Package },
   { id: 'history', label: 'History', icon: Clock },
+  { id: 'corrections', label: 'Corrections', icon: ClipboardCheck },
   { id: 'notifications', label: 'Alerts', icon: Bell },
   { id: 'profile', label: 'Profile', icon: UserIcon },
 ];
@@ -86,6 +91,7 @@ export default function App() {
   const [payments, setPayments] = useState<StorePayment[]>([]);
   const [notifications, setNotifications] = useState<StoreNotification[]>([]);
   const [orders, setOrders] = useState<RestockOrder[]>([]);
+  const [correctionRequests, setCorrectionRequests] = useState<CorrectionRequest[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
 
   // Navigation & overlays
@@ -113,6 +119,7 @@ export default function App() {
     setPayments([]);
     setNotifications([]);
     setOrders([]);
+    setCorrectionRequests([]);
     setCatalog([...GYPCRAFT_CATALOG]);
     setActiveTab('home');
     setShowRestock(false);
@@ -211,6 +218,9 @@ export default function App() {
           },
           onOrders: (items) => {
             if (!cancelled) setOrders(items.filter((i) => i.storeId === firebaseUser.uid));
+          },
+          onCorrectionRequests: (items) => {
+            if (!cancelled) setCorrectionRequests(items.filter((i) => i.storeId === firebaseUser.uid));
           },
         });
       } catch (err) {
@@ -752,6 +762,18 @@ export default function App() {
                   advanceBalance={activeStore.advanceBalance}
                   totalPaymentsReceived={activeStore.totalPaymentsReceived}
                 />
+              ) : activeTab === 'corrections' ? (
+                <CorrectionRequestsView
+                  transactions={activeTransactions}
+                  requests={isDemo ? [] : correctionRequests}
+                  store={activeStore}
+                  isDemo={isDemo}
+                  onCreateRequest={async (transaction, reason) => {
+                    if (isDemo || !firebaseUser) throw new Error('Please sign in to send a correction request.');
+                    await createCorrectionRequest({ storeId: firebaseUser.uid, storeName: activeStore.storeName, transaction, reason });
+                    showToast('success', 'Correction request sent to Admin.');
+                  }}
+                />
               ) : activeTab === 'notifications' ? (
                 <NotificationsView
                   notifications={activeNotifications}
@@ -782,7 +804,7 @@ export default function App() {
           aria-label="Mobile bottom navigation"
           className="lg:hidden fixed bottom-0 left-0 right-0 z-40 pb-safe px-safe bg-white/95 backdrop-blur-md border-t border-[#E5DDD0]"
         >
-          <div className="h-16 grid grid-cols-5 items-center">
+          <div className="h-16 grid grid-cols-6 items-center">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = !showRestock && activeTab === item.id;

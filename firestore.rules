@@ -168,7 +168,7 @@ service cloud.firestore {
       return data.keys().hasAll([
           'id', 'storeId', 'type', 'productId', 'productName', 'quantity',
           'unitPrice', 'totalAmount', 'dueDelta', 'advanceUsed',
-          'paymentArrangement', 'note', 'createdBy', 'createdAt'
+          'paymentArrangement', 'note', 'createdBy', 'createdAt', 'globalSupplyDeducted'
         ])
         && data.keys().hasOnly([
           'id', 'storeId', 'type', 'productId', 'productName', 'quantity',
@@ -187,7 +187,8 @@ service cloud.firestore {
         && isNonNegativeNumber(data.advanceUsed)
         && isValidArrangement(data.paymentArrangement)
         && data.note is string && data.note.size() <= 300
-        && isNonEmptyString(data.createdBy, 1, 128);
+        && isNonEmptyString(data.createdBy, 1, 128)
+        && (!('globalSupplyDeducted' in data) || data.globalSupplyDeducted is bool);
     }
 
     function isValidRestockOrderData(data, storeId, orderId) {

@@ -16,6 +16,7 @@ import {
 import type { StoreAccount } from '../types/models';
 import { formatBDT, hashAppPin, isValidPin } from '../utils/ledger';
 import { PWAInstallButton } from './PWAInstallButton';
+import { StoreInitial } from './StoreInitial';
 
 interface ProfileViewProps {
   store: StoreAccount;
@@ -55,7 +56,6 @@ export function ProfileView({
   const [pinError, setPinError] = useState('');
 
   const arrangement = PAYMENT_ARRANGEMENT_LABELS[store.paymentArrangement];
-  const storeInitial = store.storeName.trim().charAt(0).toUpperCase() || 'S';
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,9 +130,7 @@ export function ProfileView({
   return (
     <div className="space-y-3 sm:space-y-6 max-w-3xl">
       <div className="flex items-center gap-3 sm:gap-4">
-        <div className="w-11 h-11 rounded-full border border-[#DFC99B] bg-[#1B4332] overflow-hidden shrink-0 flex items-center justify-center">
-          <span className="text-lg font-bold text-white">{storeInitial}</span>
-        </div>
+        <StoreInitial storeName={store.storeName} size="md" />
         <div className="min-w-0">
           <h1 className="font-display text-xl sm:text-3xl font-semibold text-[#1A241E] truncate leading-tight">
             {store.storeName}

@@ -23,7 +23,7 @@ export function CorrectionRequestsView({ transactions, requests, isDemo, onCreat
   const [error, setError] = useState('');
 
   const requestedIds = useMemo(() => new Set(requests.map((r) => r.transactionId)), [requests]);
-  const eligible = transactions.filter((tx) => (tx.type === 'sale' || tx.type === 'damage') && !requestedIds.has(tx.id));
+  const eligible = transactions.filter((tx) => ['sale', 'damage', 'supply', 'payment'].includes(tx.type) && !requestedIds.has(tx.id));
   const selected = eligible.find((tx) => tx.id === selectedId);
 
   const submit = async () => {
@@ -45,7 +45,7 @@ export function CorrectionRequestsView({ transactions, requests, isDemo, onCreat
     <div className="space-y-5">
       <header>
         <h1 className="text-xl sm:text-3xl font-semibold text-[#1A241E]">Correction Requests</h1>
-        <p className="mt-1 text-xs sm:text-sm text-[#5A665F]">Ask GypCraft Admin to review a mistaken sale or damage entry.</p>
+        <p className="mt-1 text-xs sm:text-sm text-[#5A665F]">Ask GypCraft Admin to review a mistaken sale, damage, supply or payment entry.</p>
       </header>
 
       {isDemo && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">Correction requests are available after signing in.</div>}
@@ -55,12 +55,12 @@ export function CorrectionRequestsView({ transactions, requests, isDemo, onCreat
         <label className="block text-xs font-medium text-[#5A665F]">Choose a Sale or Damage entry</label>
         <select value={selectedId} onChange={(e) => { setSelectedId(e.target.value); setError(''); }} disabled={isDemo || eligible.length === 0} className="w-full rounded-xl border border-[#D8CEBE] bg-white px-3 py-3 text-sm text-[#1A241E]">
           <option value="">Select transaction</option>
-          {eligible.map((tx) => <option key={tx.id} value={tx.id}>{tx.type === 'sale' ? 'Sale' : 'Damage'} · {tx.productName} · Qty {tx.quantity} · {formatDateTime(tx.createdAt)}</option>)}
+          {eligible.map((tx) => <option key={tx.id} value={tx.id}>{tx.type === 'sale' ? 'Sale' : tx.type === 'damage' ? 'Damage' : tx.type === 'supply' ? 'Supply' : 'Payment'} · {tx.productName} · {tx.quantity > 0 ? `Qty ${tx.quantity}` : formatBDT(tx.totalAmount)} · {formatDateTime(tx.createdAt)}</option>)}
         </select>
         {selected && <div className="rounded-xl bg-[#FAF7F2] p-3 text-sm text-[#3F4A44]">
           <p className="font-semibold text-[#1A241E]">{selected.productName}</p>
-          <p>{selected.type === 'sale' ? 'Sale' : 'Damage'} · Quantity {selected.quantity}</p>
-          {selected.type === 'sale' && <p>Amount: {formatBDT(selected.totalAmount)}</p>}
+          <p>{selected.type.toUpperCase()} {selected.quantity > 0 ? `· Quantity ${selected.quantity}` : ''}</p>
+          {selected.totalAmount > 0 && <p>Amount: {formatBDT(selected.totalAmount)}</p>}
         </div>}
         <label className="block text-xs font-medium text-[#5A665F]">Explain what was entered incorrectly</label>
         <textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={3} placeholder="Write the reason for this correction request..." disabled={isDemo} className="w-full resize-y rounded-xl border border-[#D8CEBE] bg-white px-3 py-2.5 text-sm text-[#1A241E] outline-none focus:border-[#1B4332]" />
@@ -79,7 +79,7 @@ export function CorrectionRequestsView({ transactions, requests, isDemo, onCreat
               const Icon = request.status === 'approved' ? CheckCircle2 : request.status === 'rejected' ? XCircle : Clock3;
               return <article key={request.id} className="p-4 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-semibold text-sm text-[#1A241E]">{request.productName} · {request.transactionType === 'sale' ? 'Sale' : 'Damage'}</p>
+                  <p className="font-semibold text-sm text-[#1A241E]">{request.productName} · {request.transactionType.toUpperCase()}</p>
                   <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${status.className}`}><Icon className="h-3.5 w-3.5" />{status.label}</span>
                 </div>
                 <p className="text-xs text-[#5A665F]">Qty {request.quantity} · Submitted {formatDateTime(request.createdAt)}</p>

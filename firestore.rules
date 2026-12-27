@@ -475,6 +475,40 @@ service cloud.firestore {
         allow update, delete: if isAdmin() && isValidId(storeId) && isValidId(orderId);
       }
 
+      // ─── Owner correction requests: owner submits; only Admin reviews ─────
+      match /correctionRequests/{requestId} {
+        allow get: if isValidId(storeId) && isValidId(requestId) && (isStoreOwner(storeId) || isAdmin());
+        allow list: if (isStoreOwner(storeId) || isAdmin()) && resource.data.storeId == storeId;
+        allow create: if isValidId(storeId) && isValidId(requestId)
+          && isStoreOwner(storeId)
+          && incoming().keys().hasAll(['id','storeId','storeName','transactionId','transactionType','productId','productName','quantity','totalAmount','dueDelta','advanceUsed','reason','status','createdAt'])
+          && incoming().keys().hasOnly(['id','storeId','storeName','transactionId','transactionType','productId','productName','quantity','totalAmount','dueDelta','advanceUsed','reason','status','createdAt'])
+          && incoming().id == requestId
+          && incoming().storeId == storeId
+          && incoming().transactionId is string
+          && incoming().transactionType in ['sale','damage']
+          && incoming().productId is string
+          && isNonEmptyString(incoming().productName, 1, 120)
+          && isPositiveInt(incoming().quantity)
+          && isNonNegativeNumber(incoming().totalAmount)
+          && isNonNegativeNumber(incoming().dueDelta)
+          && isNonNegativeNumber(incoming().advanceUsed)
+          && isNonEmptyString(incoming().reason, 5, 500)
+          && incoming().status == 'pending'
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/stores/$(storeId)/transactions/$(incoming().transactionId))
+          && get(/databases/$(database)/documents/stores/$(storeId)/transactions/$(incoming().transactionId)).data.type == incoming().transactionType;
+        allow update: if isValidId(storeId) && isValidId(requestId) && isAdmin()
+          && existing().status == 'pending'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status','reviewedAt','reviewedBy','reviewNote','correctionTransactionId'])
+          && incoming().status in ['approved','rejected']
+          && incoming().reviewedAt == request.time
+          && incoming().reviewedBy == request.auth.uid
+          && incoming().reviewNote is string && incoming().reviewNote.size() <= 500
+          && (incoming().status == 'rejected' || isNonEmptyString(incoming().correctionTransactionId, 1, 128));
+        allow delete: if false;
+      }
+
       // ─── Notifications (Store Owner Can Only Mark Read) ──────────────────
       match /notifications/{notificationId} {
         allow get: if isValidId(storeId) && isValidId(notificationId) && (isStoreOwner(storeId) || isAdmin());

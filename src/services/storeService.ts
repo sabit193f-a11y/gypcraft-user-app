@@ -28,6 +28,7 @@ import {
 } from '../utils/ledger';
 import type {
   CatalogProduct,
+  CorrectionRequest,
   PaymentArrangement,
   RestockOrder,
   StoreAccount,
@@ -242,6 +243,7 @@ export function subscribeStoreData(
     onPayments: (items: StorePayment[]) => void;
     onNotifications: (items: StoreNotification[]) => void;
     onOrders: (items: RestockOrder[]) => void;
+    onCorrectionRequests: (items: CorrectionRequest[]) => void;
   }
 ): () => void {
   const unsubs: Unsubscribe[] = [];
@@ -280,6 +282,7 @@ export function subscribeStoreData(
     callbacks.onPayments([]);
     callbacks.onNotifications([]);
     callbacks.onOrders([]);
+    callbacks.onCorrectionRequests([]);
   };
   const startChildListeners = () => {
     if (childUnsubs.length > 0) return;
@@ -400,6 +403,37 @@ export function subscribeStoreData(
       )
     );
   
+    const correctionPath = `stores/${storeId}/correctionRequests`;
+    childUnsubs.push(
+      onSnapshot(
+        query(collection(db, correctionPath), where('storeId', '==', storeId), orderBy('createdAt', 'desc'), limit(100)),
+        (snap) => callbacks.onCorrectionRequests(snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            storeId: String(data.storeId ?? storeId),
+            storeName: String(data.storeName ?? ''),
+            transactionId: String(data.transactionId ?? ''),
+            transactionType: data.transactionType === 'damage' ? 'damage' as const : 'sale' as const,
+            productId: String(data.productId ?? ''),
+            productName: String(data.productName ?? ''),
+            quantity: Number(data.quantity ?? 0),
+            totalAmount: Number(data.totalAmount ?? 0),
+            dueDelta: Number(data.dueDelta ?? 0),
+            advanceUsed: Number(data.advanceUsed ?? 0),
+            reason: String(data.reason ?? ''),
+            status: (data.status as CorrectionRequest['status']) ?? 'pending',
+            createdAt: toDate(data.createdAt),
+            reviewedAt: data.reviewedAt ? toDate(data.reviewedAt) : null,
+            reviewedBy: String(data.reviewedBy ?? ''),
+            reviewNote: String(data.reviewNote ?? ''),
+            correctionTransactionId: String(data.correctionTransactionId ?? ''),
+          };
+        })),
+        (err) => handleFirestoreError(err, OperationType.LIST, correctionPath)
+      )
+    );
+
     const orderPath = `stores/${storeId}/restockOrders`;
     childUnsubs.push(
       onSnapshot(
@@ -435,6 +469,51 @@ export function subscribeStoreData(
     stopChildListeners();
     for (const unsub of unsubs) unsub();
   };
+}
+
+export async function createCorrectionRequest(params: {
+  storeId: string;
+  storeName: string;
+  transaction: StoreTransaction;
+  reason: string;
+}): Promise<void> {
+  const tx = params.transaction;
+  const reason = params.reason.trim().slice(0, 500);
+  if (!['sale', 'damage'].includes(tx.type)) throw new Error('Only sale and damage entries can be requested for correction here.');
+  if (reason.length < 5) throw new Error('Please explain the mistake (at least 5 characters).');
+  const requestId = `cor_${tx.id}`;
+  const requestRef = doc(db, 'stores', params.storeId, 'correctionRequests', requestId);
+  const transactionRef = doc(db, 'stores', params.storeId, 'transactions', tx.id);
+  try {
+    await runTransaction(db, async (firestoreTx) => {
+      const [requestSnap, originalSnap] = await Promise.all([firestoreTx.get(requestRef), firestoreTx.get(transactionRef)]);
+      if (requestSnap.exists()) throw new Error('A correction request already exists for this transaction.');
+      if (!originalSnap.exists()) throw new Error('Original transaction was not found.');
+      const original = originalSnap.data();
+      if (original.storeId !== params.storeId || !['sale', 'damage'].includes(String(original.type))) {
+        throw new Error('This transaction cannot be corrected through this request.');
+      }
+      firestoreTx.set(requestRef, {
+        id: requestId,
+        storeId: params.storeId,
+        storeName: params.storeName.slice(0, 100),
+        transactionId: tx.id,
+        transactionType: original.type,
+        productId: String(original.productId ?? ''),
+        productName: String(original.productName ?? '').slice(0, 120),
+        quantity: Number(original.quantity ?? 0),
+        totalAmount: Number(original.totalAmount ?? 0),
+        dueDelta: Number(original.dueDelta ?? 0),
+        advanceUsed: Number(original.advanceUsed ?? 0),
+        reason,
+        status: 'pending',
+        createdAt: serverTimestamp(),
+      });
+    });
+  } catch (err) {
+    if (err instanceof Error && (err.message.includes('already exists') || err.message.includes('not found') || err.message.includes('cannot be corrected') || err.message.includes('Only sale') || err.message.includes('Please explain'))) throw err;
+    handleFirestoreError(err, OperationType.CREATE, `stores/${params.storeId}/correctionRequests/${requestId}`);
+  }
 }
 
 export async function recordSaleTransaction(params: {

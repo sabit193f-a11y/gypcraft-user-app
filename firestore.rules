@@ -98,7 +98,7 @@ service cloud.firestore {
           'paymentArrangement', 'outstandingDue', 'advanceBalance', 'totalStock',
           'totalSupplied', 'totalSold', 'totalDamaged', 'totalSalesAmount',
           'totalPaymentsReceived', 'whatsappNumber', 'pinHash', 'pinEnabled', 'fcmToken',
-          'createdAt', 'updatedAt'
+          'logoUrl', 'logoPath', 'createdAt', 'updatedAt'
         ])
         && data.storeId == storeId
         && data.ownerUid == request.auth.uid
@@ -122,6 +122,8 @@ service cloud.firestore {
         && data.pinHash is string && data.pinHash.size() <= 128
         && data.pinEnabled is bool
         && (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 512))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 2048))
+        && (!('logoPath' in data) || (data.logoPath is string && data.logoPath.size() <= 256))
         && data.createdAt == request.time
         && data.updatedAt == request.time;
     }
@@ -146,7 +148,9 @@ service cloud.firestore {
         && data.whatsappNumber is string && data.whatsappNumber.size() >= 8 && data.whatsappNumber.size() <= 20
         && data.pinHash is string && data.pinHash.size() <= 128
         && data.pinEnabled is bool
-        && (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 512));
+        && (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 512))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 2048))
+        && (!('logoPath' in data) || (data.logoPath is string && data.logoPath.size() <= 256));
     }
 
     function isValidInventoryData(data, storeId, productId) {
@@ -290,7 +294,7 @@ service cloud.firestore {
             // Action 1: Edit profile, PIN, or FCM token (permanent whatsappNumber is admin-only)
             incoming().diff(existing()).affectedKeys().hasOnly([
               'storeName', 'ownerName', 'phone', 'address',
-              'pinHash', 'pinEnabled', 'fcmToken', 'updatedAt'
+              'pinHash', 'pinEnabled', 'fcmToken', 'logoUrl', 'logoPath', 'updatedAt'
             ])
             ||
             // Action 2: Atomic sale or damaged stock counter update (cannot reduce due or increase stock/supply)

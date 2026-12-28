@@ -2,12 +2,13 @@ importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js
 importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js");
 
 firebase.initializeApp({
-  apiKey: "AIzaSyDb-nzfPZASKI2JeINXCPgwSWsrfHKiX4",
-  authDomain: "upheld-glyph-lpz3c.firebaseapp.com",
-  projectId: "upheld-glyph-lpz3c",
-  storageBucket: "upheld-glyph-lpz3c.firebasestorage.app",
-  messagingSenderId: "1036473679968",
-  appId: "1:1036473679968:web:05324d96a08a790e0fc305"
+  apiKey: "AIzaSyDJmL6q4V60P-_0NMk7ojoSZSgnFSfKCE",
+  authDomain: "gypcraft-push.firebaseapp.com",
+  projectId: "gypcraft-push",
+  storageBucket: "gypcraft-push.firebasestorage.app",
+  messagingSenderId: "71353446943",
+  appId: "1:71353446943:web:17b937b6209c89a4e3db2a",
+  measurementId: "G-D5QX6155FB"
 });
 
 const messaging = firebase.messaging();

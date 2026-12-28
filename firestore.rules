@@ -219,7 +219,7 @@ service cloud.firestore {
         ])
         && data.id == notificationId
         && data.storeId == storeId
-        && data.category in ['supply', 'payment', 'due', 'order', 'announcement']
+        && data.category in ['supply', 'payment', 'due', 'order', 'announcement', 'correction']
         && isNonEmptyString(data.title, 2, 120)
         && isNonEmptyString(data.body, 2, 500)
         && data.read is bool;
@@ -307,6 +307,18 @@ service cloud.firestore {
         && incoming().revokedBy == request.auth.uid
         && incoming().revokedAt == request.time;
       allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // ─── Admin-only Direct Customer Sales ───────────────────────────────────
+    // These records are global (not store-scoped) and may only be managed by admins.
+    match /directSales/{saleId} {
+      allow get, list: if isAdmin() && isValidId(saleId);
+      allow create: if isAdmin()
+        && isValidId(saleId)
+        && isValidDirectSale(incoming(), saleId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(saleId);
     }
 
     // ─── Multi-Store Root ──────────────────────────────────────────────────

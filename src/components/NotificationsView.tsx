@@ -15,6 +15,9 @@ import { requestBrowserNotificationPermission } from '../services/messaging';
 
 interface NotificationsViewProps {
   notifications: StoreNotification[];
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
   onMarkRead: (id: string) => Promise<void>;
   onMarkAllRead: () => Promise<void>;
   onSaveFcmToken: (token: string) => Promise<void>;
@@ -31,6 +34,9 @@ const CAT_META: Record<NotificationCategory, { label: string; bg: string; iconCo
 
 export function NotificationsView({
   notifications,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
   onMarkRead,
   onMarkAllRead,
   onSaveFcmToken,
@@ -154,6 +160,19 @@ export function NotificationsView({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {hasMore && onLoadMore && (
+        <div className="pt-1 flex justify-center">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={onLoadMore}
+            className="min-h-[40px] px-5 rounded-xl border border-[#D8CEBE] bg-white text-xs sm:text-sm font-semibold text-[#1B4332] hover:bg-[#F2ECE1] disabled:opacity-50 transition-colors"
+          >
+            {loadingMore ? 'Loading…' : 'Load older notifications'}
+          </button>
         </div>
       )}
     </div>

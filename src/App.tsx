@@ -16,6 +16,10 @@ import { sendOwnerPushEvent } from './services/messaging';
 import {
   createCorrectionRequest,
   fetchCatalogWithFallback,
+  fetchMoreCorrectionRequests,
+  fetchMoreNotifications,
+  fetchMorePayments,
+  fetchMoreTransactions,
   getPendingStoreInit,
   initializeNewStoreAccount,
   logRestockOrderDraft,
@@ -26,6 +30,7 @@ import {
   updateStoreFcmToken,
   updateStorePin,
   updateStoreProfile,
+  type FirestoreCursor,
 } from './services/storeService';
 import {
   loadDemoState,
@@ -44,7 +49,12 @@ import type {
   StorePayment,
   StoreTransaction,
 } from './types/models';
-import { calculateDamageImpact, calculateSaleImpact, formatBDT } from './utils/ledger';
+import {
+  calculateDamageImpact,
+  calculateSaleImpact,
+  formatBDT,
+  mergeByIdDesc,
+} from './utils/ledger';
 import { AuthScreen } from './components/AuthScreen';
 import { BrandLogo } from './components/BrandLogo';
 import { DamageModal } from './components/DamageModal';
@@ -95,6 +105,28 @@ export default function App() {
   const [correctionRequests, setCorrectionRequests] = useState<CorrectionRequest[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
 
+  // Paginated older records (merged cleanly with live snapshots)
+  const [olderTransactions, setOlderTransactions] = useState<StoreTransaction[]>([]);
+  const [olderPayments, setOlderPayments] = useState<StorePayment[]>([]);
+  const [olderNotifications, setOlderNotifications] = useState<StoreNotification[]>([]);
+  const [olderCorrections, setOlderCorrections] = useState<CorrectionRequest[]>([]);
+  const [hasMoreTx, setHasMoreTx] = useState(false);
+  const [hasMorePayments, setHasMorePayments] = useState(false);
+  const [hasMoreNotifs, setHasMoreNotifs] = useState(false);
+  const [hasMoreCorrections, setHasMoreCorrections] = useState(false);
+  const [loadingMoreTx, setLoadingMoreTx] = useState(false);
+  const [loadingMorePayments, setLoadingMorePayments] = useState(false);
+  const [loadingMoreNotifs, setLoadingMoreNotifs] = useState(false);
+  const [loadingMoreCorrections, setLoadingMoreCorrections] = useState(false);
+  const txCursorRef = useRef<FirestoreCursor | null>(null);
+  const payCursorRef = useRef<FirestoreCursor | null>(null);
+  const notifCursorRef = useRef<FirestoreCursor | null>(null);
+  const corrCursorRef = useRef<FirestoreCursor | null>(null);
+  const txPaginatedRef = useRef(false);
+  const payPaginatedRef = useRef(false);
+  const notifPaginatedRef = useRef(false);
+  const corrPaginatedRef = useRef(false);
+
   // Navigation & overlays
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [showRestock, setShowRestock] = useState(false);
@@ -121,6 +153,26 @@ export default function App() {
     setNotifications([]);
     setOrders([]);
     setCorrectionRequests([]);
+    setOlderTransactions([]);
+    setOlderPayments([]);
+    setOlderNotifications([]);
+    setOlderCorrections([]);
+    setHasMoreTx(false);
+    setHasMorePayments(false);
+    setHasMoreNotifs(false);
+    setHasMoreCorrections(false);
+    setLoadingMoreTx(false);
+    setLoadingMorePayments(false);
+    setLoadingMoreNotifs(false);
+    setLoadingMoreCorrections(false);
+    txCursorRef.current = null;
+    payCursorRef.current = null;
+    notifCursorRef.current = null;
+    corrCursorRef.current = null;
+    txPaginatedRef.current = false;
+    payPaginatedRef.current = false;
+    notifPaginatedRef.current = false;
+    corrPaginatedRef.current = false;
     setCatalog([...GYPCRAFT_CATALOG]);
     setActiveTab('home');
     setShowRestock(false);
@@ -174,21 +226,22 @@ export default function App() {
         // If AuthScreen email/Google registration is actively creating this store doc,
         // wait for it instead of racing with placeholder profile values.
         const inFlightInit = getPendingStoreInit(firebaseUser.uid);
-        if (inFlightInit) {
-          await inFlightInit;
-        } else {
-          await initializeNewStoreAccount({
-            uid: firebaseUser.uid,
-            storeName: firebaseUser.displayName ? `${firebaseUser.displayName}'s Store` : 'GypCraft Partner Store',
-            ownerName: firebaseUser.displayName || 'Store Owner',
-            email: firebaseUser.email || '',
-            phone: 'Not set',
-            address: 'Update address in Profile',
-          });
-        }
+        const initResult = inFlightInit
+          ? await inFlightInit
+          : await initializeNewStoreAccount({
+              uid: firebaseUser.uid,
+              storeName: firebaseUser.displayName ? `${firebaseUser.displayName}'s Store` : 'GypCraft Partner Store',
+              ownerName: firebaseUser.displayName || 'Store Owner',
+              email: firebaseUser.email || '',
+              phone: 'Not set',
+              address: 'Update address in Profile',
+            });
 
         if (cancelled) return;
-        void sendOwnerPushEvent('registration', firebaseUser.uid);
+        // Only notify admin when a brand new store account is created (never on every refresh/login).
+        if (initResult.isNew) {
+          void sendOwnerPushEvent('registration', firebaseUser.uid);
+        }
         let firstLoad = true;
         unsubscribeStore = subscribeStoreData(firebaseUser.uid, {
           onStore: (s) => {
@@ -209,20 +262,40 @@ export default function App() {
           onInventory: (items) => {
             if (!cancelled) setInventory(items.filter((i) => i.storeId === firebaseUser.uid));
           },
-          onTransactions: (items) => {
-            if (!cancelled) setTransactions(items.filter((i) => i.storeId === firebaseUser.uid));
+          onTransactions: (items, meta) => {
+            if (cancelled) return;
+            setTransactions(items.filter((i) => i.storeId === firebaseUser.uid));
+            if (!txPaginatedRef.current) {
+              txCursorRef.current = meta.cursor;
+              setHasMoreTx(meta.hasMore);
+            }
           },
-          onPayments: (items) => {
-            if (!cancelled) setPayments(items.filter((i) => i.storeId === firebaseUser.uid));
+          onPayments: (items, meta) => {
+            if (cancelled) return;
+            setPayments(items.filter((i) => i.storeId === firebaseUser.uid));
+            if (!payPaginatedRef.current) {
+              payCursorRef.current = meta.cursor;
+              setHasMorePayments(meta.hasMore);
+            }
           },
-          onNotifications: (items) => {
-            if (!cancelled) setNotifications(items.filter((i) => i.storeId === firebaseUser.uid));
+          onNotifications: (items, meta) => {
+            if (cancelled) return;
+            setNotifications(items.filter((i) => i.storeId === firebaseUser.uid));
+            if (!notifPaginatedRef.current) {
+              notifCursorRef.current = meta.cursor;
+              setHasMoreNotifs(meta.hasMore);
+            }
           },
           onOrders: (items) => {
             if (!cancelled) setOrders(items.filter((i) => i.storeId === firebaseUser.uid));
           },
-          onCorrectionRequests: (items) => {
-            if (!cancelled) setCorrectionRequests(items.filter((i) => i.storeId === firebaseUser.uid));
+          onCorrectionRequests: (items, meta) => {
+            if (cancelled) return;
+            setCorrectionRequests(items.filter((i) => i.storeId === firebaseUser.uid));
+            if (!corrPaginatedRef.current) {
+              corrCursorRef.current = meta.cursor;
+              setHasMoreCorrections(meta.hasMore);
+            }
           },
         });
       } catch (err) {
@@ -254,9 +327,22 @@ export default function App() {
 
   const activeStore = isDemo ? demoState.store : matchedLiveStore;
   const activeInventory = isDemo ? demoState.inventory : matchedLiveStore ? inventory : [];
-  const activeTransactions = isDemo ? demoState.transactions : matchedLiveStore ? transactions : [];
-  const activePayments = isDemo ? demoState.payments : matchedLiveStore ? payments : [];
-  const activeNotifications = isDemo ? demoState.notifications : matchedLiveStore ? notifications : [];
+  const activeTransactions = useMemo(
+    () => (isDemo ? demoState.transactions : matchedLiveStore ? mergeByIdDesc(transactions, olderTransactions) : []),
+    [isDemo, demoState.transactions, matchedLiveStore, transactions, olderTransactions]
+  );
+  const activePayments = useMemo(
+    () => (isDemo ? demoState.payments : matchedLiveStore ? mergeByIdDesc(payments, olderPayments) : []),
+    [isDemo, demoState.payments, matchedLiveStore, payments, olderPayments]
+  );
+  const activeNotifications = useMemo(
+    () => (isDemo ? demoState.notifications : matchedLiveStore ? mergeByIdDesc(notifications, olderNotifications) : []),
+    [isDemo, demoState.notifications, matchedLiveStore, notifications, olderNotifications]
+  );
+  const activeCorrectionRequests = useMemo(
+    () => (isDemo ? [] : matchedLiveStore ? mergeByIdDesc(correctionRequests, olderCorrections) : []),
+    [isDemo, matchedLiveStore, correctionRequests, olderCorrections]
+  );
 
   const productsWithStock: ProductWithStock[] = useMemo(() => {
     const invMap = new Map(activeInventory.map((i) => [i.productId, i]));
@@ -347,6 +433,7 @@ export default function App() {
       quantity: params.quantity,
       idempotencyKey: params.idempotencyKey,
     });
+    void sendOwnerPushEvent('sale', res.txId);
     showToast(
       'success',
       `Sale recorded: ${params.quantity} × ${params.product.name} (${formatBDT(res.totalAmount)}).`
@@ -496,7 +583,11 @@ export default function App() {
       return;
     }
     if (!firebaseUser) return;
-    await markNotificationRead(firebaseUser.uid, notifId);
+    try {
+      await markNotificationRead(firebaseUser.uid, notifId);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Could not update notification.');
+    }
   };
 
   const handleMarkAllRead = async () => {
@@ -510,7 +601,75 @@ export default function App() {
       return;
     }
     if (!firebaseUser) return;
-    await Promise.all(unread.map((n) => markNotificationRead(firebaseUser.uid, n.id)));
+    try {
+      await Promise.all(unread.map((n) => markNotificationRead(firebaseUser.uid, n.id)));
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Could not mark all notifications as read.');
+    }
+  };
+
+  const handleLoadMoreTransactions = async () => {
+    if (isDemo || !firebaseUser || !txCursorRef.current || loadingMoreTx) return;
+    setLoadingMoreTx(true);
+    try {
+      const res = await fetchMoreTransactions(firebaseUser.uid, txCursorRef.current);
+      txPaginatedRef.current = true;
+      txCursorRef.current = res.meta.cursor;
+      setHasMoreTx(res.meta.hasMore);
+      setOlderTransactions((prev) => mergeByIdDesc(prev, res.items.filter((i) => i.storeId === firebaseUser.uid)));
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Could not load older transactions.');
+    } finally {
+      setLoadingMoreTx(false);
+    }
+  };
+
+  const handleLoadMorePayments = async () => {
+    if (isDemo || !firebaseUser || !payCursorRef.current || loadingMorePayments) return;
+    setLoadingMorePayments(true);
+    try {
+      const res = await fetchMorePayments(firebaseUser.uid, payCursorRef.current);
+      payPaginatedRef.current = true;
+      payCursorRef.current = res.meta.cursor;
+      setHasMorePayments(res.meta.hasMore);
+      setOlderPayments((prev) => mergeByIdDesc(prev, res.items.filter((i) => i.storeId === firebaseUser.uid)));
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Could not load older payments.');
+    } finally {
+      setLoadingMorePayments(false);
+    }
+  };
+
+  const handleLoadMoreNotifications = async () => {
+    if (isDemo || !firebaseUser || !notifCursorRef.current || loadingMoreNotifs) return;
+    setLoadingMoreNotifs(true);
+    try {
+      const res = await fetchMoreNotifications(firebaseUser.uid, notifCursorRef.current);
+      notifPaginatedRef.current = true;
+      notifCursorRef.current = res.meta.cursor;
+      setHasMoreNotifs(res.meta.hasMore);
+      setOlderNotifications((prev) => mergeByIdDesc(prev, res.items.filter((i) => i.storeId === firebaseUser.uid)));
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Could not load older notifications.');
+    } finally {
+      setLoadingMoreNotifs(false);
+    }
+  };
+
+  const handleLoadMoreCorrections = async () => {
+    if (isDemo || !firebaseUser || !corrCursorRef.current || loadingMoreCorrections) return;
+    setLoadingMoreCorrections(true);
+    try {
+      const res = await fetchMoreCorrectionRequests(firebaseUser.uid, corrCursorRef.current);
+      corrPaginatedRef.current = true;
+      corrCursorRef.current = res.meta.cursor;
+      setHasMoreCorrections(res.meta.hasMore);
+      setOlderCorrections((prev) => mergeByIdDesc(prev, res.items.filter((i) => i.storeId === firebaseUser.uid)));
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Could not load older requests.');
+    } finally {
+      setLoadingMoreCorrections(false);
+    }
   };
 
   const handleSaveFcmToken = async (token: string) => {
@@ -579,7 +738,7 @@ export default function App() {
 
   if (activeStore?.accountStatus === 'disabled') {
     return (
-      <div className="min-h-dvh bg-[#FAF7F2] flex items-center justify-center p-6">
+      <div className="min-h-dvh pt-safe pb-safe bg-[#FAF7F2] flex items-center justify-center p-6">
         <div className="w-full max-w-md rounded-2xl border border-[#E5DDD0] bg-white p-7 text-center shadow-sm">
           <BrandLogo size="lg" />
           <h1 className="mt-5 text-xl font-semibold text-[#1A241E]">Account Disabled</h1>
@@ -764,22 +923,42 @@ export default function App() {
                   outstandingDue={activeStore.outstandingDue}
                   advanceBalance={activeStore.advanceBalance}
                   totalPaymentsReceived={activeStore.totalPaymentsReceived}
+                  hasMoreTransactions={hasMoreTx}
+                  loadingMoreTransactions={loadingMoreTx}
+                  onLoadMoreTransactions={() => void handleLoadMoreTransactions()}
+                  hasMorePayments={hasMorePayments}
+                  loadingMorePayments={loadingMorePayments}
+                  onLoadMorePayments={() => void handleLoadMorePayments()}
                 />
               ) : activeTab === 'corrections' ? (
                 <CorrectionRequestsView
                   transactions={activeTransactions}
-                  requests={isDemo ? [] : correctionRequests}
+                  requests={activeCorrectionRequests}
                   isDemo={isDemo}
+                  hasMoreTransactions={hasMoreTx}
+                  loadingMoreTransactions={loadingMoreTx}
+                  onLoadMoreTransactions={() => void handleLoadMoreTransactions()}
+                  hasMoreRequests={hasMoreCorrections}
+                  loadingMoreRequests={loadingMoreCorrections}
+                  onLoadMoreRequests={() => void handleLoadMoreCorrections()}
                   onCreateRequest={async (transaction, reason) => {
                     if (isDemo || !firebaseUser) throw new Error('Please sign in to send a correction request.');
-                    await createCorrectionRequest({ storeId: firebaseUser.uid, storeName: activeStore.storeName, transaction, reason });
-                    void sendOwnerPushEvent('correction', `cor_${transaction.id}`);
+                    const requestId = await createCorrectionRequest({
+                      storeId: firebaseUser.uid,
+                      storeName: activeStore.storeName,
+                      transaction,
+                      reason,
+                    });
+                    void sendOwnerPushEvent('correction', requestId);
                     showToast('success', 'Correction request sent to Admin.');
                   }}
                 />
               ) : activeTab === 'notifications' ? (
                 <NotificationsView
                   notifications={activeNotifications}
+                  hasMore={hasMoreNotifs}
+                  loadingMore={loadingMoreNotifs}
+                  onLoadMore={() => void handleLoadMoreNotifications()}
                   onMarkRead={handleMarkRead}
                   onMarkAllRead={handleMarkAllRead}
                   onSaveFcmToken={handleSaveFcmToken}
@@ -802,7 +981,7 @@ export default function App() {
           </main>
         </div>
 
-        {/* Mobile Fixed Bottom Navigation (64px row + safe-area bottom) — 5 exact requested tabs */}
+        {/* Mobile Fixed Bottom Navigation (64px row + safe-area bottom) — 6 tabs */}
         <nav
           aria-label="Mobile bottom navigation"
           className="lg:hidden fixed bottom-0 left-0 right-0 z-40 pb-safe px-safe bg-white/95 backdrop-blur-md border-t border-[#E5DDD0]"

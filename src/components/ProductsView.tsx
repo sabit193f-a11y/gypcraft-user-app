@@ -34,7 +34,7 @@ export function ProductsView({
             Product Catalogue
           </h1>
           <p className="text-[11px] sm:text-sm text-[#5A665F] mt-0.5 truncate">
-            11 wholesale items · Store prices
+            {products.length} wholesale items · Store prices
           </p>
         </div>
         <button

@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
 import { AlertCircle, Loader2, Minus, Plus, X } from 'lucide-react';
 import type { ProductWithStock } from '../types/models';
-import { calculateDamageImpact, generateIdempotencyKey } from '../utils/ledger';
+import {
+  calculateDamageImpact,
+  generateIdempotencyKey,
+  parseStrictWholeNumber,
+} from '../utils/ledger';
 import { ProductImage } from './ProductImage';
 
 interface DamageModalProps {
@@ -35,8 +39,8 @@ export function DamageModal({
   const [idempotencyKey] = useState(() => generateIdempotencyKey('dmg'));
 
   const selected = products.find((p) => p.id === productId) ?? products[0];
-  const parsedQty = parseInt(quantityText, 10);
-  const safeQty = Number.isNaN(parsedQty) ? 0 : parsedQty;
+  const parsed = parseStrictWholeNumber(quantityText);
+  const safeQty = parsed.valid ? parsed.value : 0;
 
   const preview = selected
     ? calculateDamageImpact(safeQty, selected.currentStock, selected.totalDamaged)
@@ -186,10 +190,15 @@ export function DamageModal({
             />
           </div>
 
-          {(error || (preview && !preview.ok && safeQty > 0)) && (
+          {(error || (quantityText.trim() !== '' && !parsed.valid) || (preview && !preview.ok && safeQty > 0)) && (
             <div role="alert" className="rounded-xl bg-[#FDF2F0] border border-[#F2C7BF] p-2.5 sm:p-3 flex items-start gap-2 text-xs sm:text-sm text-[#7A271A]">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error || preview?.error}</span>
+              <span>
+                {error ||
+                  (!parsed.valid
+                    ? 'Enter a whole number damaged quantity greater than zero.'
+                    : preview?.error)}
+              </span>
             </div>
           )}
 

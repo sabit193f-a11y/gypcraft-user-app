@@ -133,7 +133,7 @@ export async function adminConfirmPayment(params: {
       tx.update(storeRef, {
         outstandingDue: calc.remainingDue,
         advanceBalance: newAdvance,
-        totalPaymentsReceived: (storeData.totalPaymentsReceived as number) + params.amount,
+        totalPaymentsReceived: (storeData.totalPaymentsReceived as number) + Math.round(params.amount),
         updatedAt: serverTimestamp(),
       });
 

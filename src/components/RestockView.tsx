@@ -9,6 +9,7 @@ import {
   buildWhatsappOrderMessage,
   buildWhatsappUrl,
   formatBDT,
+  parseStrictWholeNumber,
 } from '../utils/ledger';
 import { ProductImage } from './ProductImage';
 
@@ -262,8 +263,15 @@ export function RestockView({
                   max={product.availableSupply}
                   value={qty}
                   onChange={(e) => {
-                    const n = parseInt(e.target.value, 10);
-                    updateQty(product.id, product.availableSupply, Number.isNaN(n) ? 0 : n);
+                    const raw = e.target.value;
+                    if (raw.trim() === '') {
+                      updateQty(product.id, product.availableSupply, 0);
+                      return;
+                    }
+                    const parsed = parseStrictWholeNumber(raw);
+                    if (parsed.valid) {
+                      updateQty(product.id, product.availableSupply, parsed.value);
+                    }
                   }}
                   className="w-11 h-8 sm:w-12 sm:h-10 px-0 rounded-lg sm:rounded-xl border border-[#D8CEBE] bg-white text-center font-mono text-sm font-semibold text-[#1A241E] tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />

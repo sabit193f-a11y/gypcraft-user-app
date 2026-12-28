@@ -109,10 +109,14 @@ export function PinLockScreen({
           ))}
         </div>
 
-        {error && (
+        {(error || cooldown > 0) && (
           <div role="alert" className="flex items-center justify-center gap-1.5 text-xs font-medium text-[#8B2E1E]">
             <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{error}</span>
+            <span>
+              {cooldown > 0
+                ? `Too many wrong attempts. Try again in ${cooldown}s or sign out.`
+                : error}
+            </span>
           </div>
         )}
 
@@ -121,9 +125,9 @@ export function PinLockScreen({
             <button
               key={num}
               type="button"
-              disabled={checking}
+              disabled={checking || cooldown > 0}
               onClick={() => handlePress(num)}
-              className="h-14 rounded-2xl bg-[#FAF7F2] border border-[#E5DDD0] text-xl font-semibold text-[#1A241E] tabular-nums hover:bg-[#F2ECE1] active:bg-[#E8F0EC] transition-colors"
+              className="h-14 rounded-2xl bg-[#FAF7F2] border border-[#E5DDD0] text-xl font-semibold text-[#1A241E] tabular-nums hover:bg-[#F2ECE1] active:bg-[#E8F0EC] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
             >
               {num}
             </button>
@@ -133,18 +137,18 @@ export function PinLockScreen({
           </div>
           <button
             type="button"
-            disabled={checking}
+            disabled={checking || cooldown > 0}
             onClick={() => handlePress('0')}
-            className="h-14 rounded-2xl bg-[#FAF7F2] border border-[#E5DDD0] text-xl font-semibold text-[#1A241E] tabular-nums hover:bg-[#F2ECE1] active:bg-[#E8F0EC] transition-colors"
+            className="h-14 rounded-2xl bg-[#FAF7F2] border border-[#E5DDD0] text-xl font-semibold text-[#1A241E] tabular-nums hover:bg-[#F2ECE1] active:bg-[#E8F0EC] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
           >
             0
           </button>
           <button
             type="button"
-            disabled={checking}
+            disabled={checking || cooldown > 0}
             onClick={handleBackspace}
             aria-label="Delete last digit"
-            className="h-14 rounded-2xl bg-[#FAF7F2] border border-[#E5DDD0] text-[#1A241E] flex items-center justify-center hover:bg-[#F2ECE1] active:bg-[#E8F0EC] transition-colors"
+            className="h-14 rounded-2xl bg-[#FAF7F2] border border-[#E5DDD0] text-[#1A241E] flex items-center justify-center hover:bg-[#F2ECE1] active:bg-[#E8F0EC] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
           >
             <Delete className="w-5 h-5" />
           </button>

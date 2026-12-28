@@ -7,6 +7,12 @@ interface Props {
   transactions: StoreTransaction[];
   requests: CorrectionRequest[];
   isDemo: boolean;
+  hasMoreTransactions?: boolean;
+  loadingMoreTransactions?: boolean;
+  onLoadMoreTransactions?: () => void;
+  hasMoreRequests?: boolean;
+  loadingMoreRequests?: boolean;
+  onLoadMoreRequests?: () => void;
   onCreateRequest: (transaction: StoreTransaction, reason: string) => Promise<void>;
 }
 
@@ -16,7 +22,25 @@ const STATUS: Record<CorrectionRequest['status'], { label: string; className: st
   rejected: { label: 'Rejected', className: 'bg-rose-50 text-rose-800 border-rose-200' },
 };
 
-export function CorrectionRequestsView({ transactions, requests, isDemo, onCreateRequest }: Props) {
+const TYPE_LABELS: Record<CorrectionRequest['transactionType'], string> = {
+  sale: 'Sale',
+  damage: 'Damage',
+  supply: 'Supply',
+  payment: 'Payment',
+};
+
+export function CorrectionRequestsView({
+  transactions,
+  requests,
+  isDemo,
+  hasMoreTransactions = false,
+  loadingMoreTransactions = false,
+  onLoadMoreTransactions,
+  hasMoreRequests = false,
+  loadingMoreRequests = false,
+  onLoadMoreRequests,
+  onCreateRequest,
+}: Props) {
   const [selectedId, setSelectedId] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -55,10 +79,27 @@ export function CorrectionRequestsView({ transactions, requests, isDemo, onCreat
         <label className="block text-xs font-medium text-[#5A665F]">Choose a transaction to correct</label>
         <select value={selectedId} onChange={(e) => { setSelectedId(e.target.value); setError(''); }} disabled={isDemo || eligible.length === 0} className="w-full rounded-xl border border-[#D8CEBE] bg-white px-3 py-3 text-sm text-[#1A241E]">
           <option value="">Select transaction</option>
-          {eligible.map((tx) => <option key={tx.id} value={tx.id}>{tx.type === 'sale' ? 'Sale' : tx.type === 'damage' ? 'Damage' : tx.type === 'supply' ? 'Supply' : 'Payment'} · {tx.productName} · {tx.quantity > 0 ? `Qty ${tx.quantity}` : formatBDT(tx.totalAmount)} · {formatDateTime(tx.createdAt)}</option>)}
+          {eligible.map((tx) => {
+            const label = TYPE_LABELS[tx.type as CorrectionRequest['transactionType']] ?? tx.type;
+            return (
+              <option key={tx.id} value={tx.id}>
+                {label} · {tx.productName || label} · {tx.quantity > 0 ? `Qty ${tx.quantity}` : formatBDT(tx.totalAmount)} · {formatDateTime(tx.createdAt)}
+              </option>
+            );
+          })}
         </select>
+        {hasMoreTransactions && onLoadMoreTransactions && !isDemo && (
+          <button
+            type="button"
+            disabled={loadingMoreTransactions}
+            onClick={onLoadMoreTransactions}
+            className="text-xs font-semibold text-[#1B4332] hover:underline disabled:opacity-50"
+          >
+            {loadingMoreTransactions ? 'Loading…' : 'Load older transactions'}
+          </button>
+        )}
         {selected && <div className="rounded-xl bg-[#FAF7F2] p-3 text-sm text-[#3F4A44]">
-          <p className="font-semibold text-[#1A241E]">{selected.productName}</p>
+          <p className="font-semibold text-[#1A241E]">{selected.productName || TYPE_LABELS[selected.type as CorrectionRequest['transactionType']] || selected.type}</p>
           <p>{selected.type.toUpperCase()} {selected.quantity > 0 ? `· Quantity ${selected.quantity}` : ''}</p>
           {selected.totalAmount > 0 && <p>Amount: {formatBDT(selected.totalAmount)}</p>}
         </div>}
@@ -77,16 +118,36 @@ export function CorrectionRequestsView({ transactions, requests, isDemo, onCreat
             {requests.map((request) => {
               const status = STATUS[request.status];
               const Icon = request.status === 'approved' ? CheckCircle2 : request.status === 'rejected' ? XCircle : Clock3;
+              const typeLabel = TYPE_LABELS[request.transactionType] ?? request.transactionType;
+              const displayTitle = request.productName || typeLabel;
               return <article key={request.id} className="p-4 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-semibold text-sm text-[#1A241E]">{request.productName} · {request.transactionType.toUpperCase()}</p>
+                  <p className="font-semibold text-sm text-[#1A241E]">{displayTitle} · {request.transactionType.toUpperCase()}</p>
                   <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${status.className}`}><Icon className="h-3.5 w-3.5" />{status.label}</span>
                 </div>
-                <p className="text-xs text-[#5A665F]">Qty {request.quantity} · Submitted {formatDateTime(request.createdAt)}</p>
+                <p className="text-xs text-[#5A665F]">
+                  {request.transactionType === 'payment' || request.quantity <= 0
+                    ? `Amount ${formatBDT(request.totalAmount)}`
+                    : `Qty ${request.quantity}`}
+                  {' · Submitted '}
+                  {formatDateTime(request.createdAt)}
+                </p>
                 <p className="text-sm text-[#3F4A44]">{request.reason}</p>
                 {request.reviewNote && <p className="rounded-lg bg-[#FAF7F2] p-2.5 text-xs text-[#5A665F]">Admin note: {request.reviewNote}</p>}
               </article>;
             })}
+          </div>
+        )}
+        {hasMoreRequests && onLoadMoreRequests && (
+          <div className="pt-1 flex justify-center">
+            <button
+              type="button"
+              disabled={loadingMoreRequests}
+              onClick={onLoadMoreRequests}
+              className="min-h-[40px] px-5 rounded-xl border border-[#D8CEBE] bg-white text-xs sm:text-sm font-semibold text-[#1B4332] hover:bg-[#F2ECE1] disabled:opacity-50 transition-colors"
+            >
+              {loadingMoreRequests ? 'Loading…' : 'Load older requests'}
+            </button>
           </div>
         )}
       </section>

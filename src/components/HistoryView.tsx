@@ -17,6 +17,12 @@ interface HistoryViewProps {
   outstandingDue: number;
   advanceBalance: number;
   totalPaymentsReceived: number;
+  hasMoreTransactions?: boolean;
+  loadingMoreTransactions?: boolean;
+  onLoadMoreTransactions?: () => void;
+  hasMorePayments?: boolean;
+  loadingMorePayments?: boolean;
+  onLoadMorePayments?: () => void;
 }
 
 const TYPE_FILTERS: { value: TransactionType | 'all'; label: string }[] = [
@@ -51,6 +57,12 @@ export function HistoryView({
   outstandingDue,
   advanceBalance,
   totalPaymentsReceived,
+  hasMoreTransactions = false,
+  loadingMoreTransactions = false,
+  onLoadMoreTransactions,
+  hasMorePayments = false,
+  loadingMorePayments = false,
+  onLoadMorePayments,
 }: HistoryViewProps) {
   const [tab, setTab] = useState<'ledger' | 'payments'>('ledger');
   const [typeFilter, setTypeFilter] = useState<TransactionType | 'all'>('all');
@@ -223,9 +235,25 @@ export function HistoryView({
                         <p className="font-mono text-xs sm:text-sm font-semibold text-[#7F5D1D] tabular-nums">
                           +{tx.quantity} units
                         </p>
-                      ) : tx.type === 'correction' ? (
-                        <p className="font-mono text-xs sm:text-sm font-semibold text-[#1B4332] tabular-nums">
-                          −{formatBDT(tx.totalAmount)}
+                      ) : tx.type === 'correction' || tx.type === 'due_adjustment' ? (
+                        <p
+                          className={`font-mono text-xs sm:text-sm font-semibold tabular-nums ${
+                            tx.dueDelta < 0
+                              ? 'text-[#1B4332]'
+                              : tx.dueDelta > 0
+                                ? 'text-[#8B2E1E]'
+                                : 'text-[#1A241E]'
+                          }`}
+                        >
+                          {tx.dueDelta < 0
+                            ? `−${formatBDT(Math.abs(tx.dueDelta))}`
+                            : tx.dueDelta > 0
+                              ? `+${formatBDT(tx.dueDelta)}`
+                              : tx.totalAmount > 0
+                                ? formatBDT(tx.totalAmount)
+                                : tx.quantity > 0
+                                  ? `${tx.quantity} units`
+                                  : formatBDT(0)}
                         </p>
                       ) : (
                         <p className="font-mono text-xs sm:text-sm font-semibold text-[#1A241E] tabular-nums">
@@ -234,13 +262,32 @@ export function HistoryView({
                       )}
                       {tx.type === 'sale' && (
                         <p className="text-[10px] sm:text-[11px] text-[#5A665F] tabular-nums">
-                          {tx.dueDelta === 0 ? 'Prepaid' : `Due +${formatBDT(tx.dueDelta)}`}
+                          {tx.advanceUsed > 0 && tx.dueDelta === 0
+                            ? `Advance −${formatBDT(tx.advanceUsed)}`
+                            : tx.advanceUsed > 0 && tx.dueDelta > 0
+                              ? `Adv −${formatBDT(tx.advanceUsed)} · Due +${formatBDT(tx.dueDelta)}`
+                              : tx.dueDelta === 0
+                                ? 'Prepaid'
+                                : `Due +${formatBDT(tx.dueDelta)}`}
                         </p>
                       )}
                     </div>
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {hasMoreTransactions && onLoadMoreTransactions && (
+            <div className="pt-1 flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMoreTransactions}
+                onClick={onLoadMoreTransactions}
+                className="min-h-[40px] px-5 rounded-xl border border-[#D8CEBE] bg-white text-xs sm:text-sm font-semibold text-[#1B4332] hover:bg-[#F2ECE1] disabled:opacity-50 transition-colors"
+              >
+                {loadingMoreTransactions ? 'Loading…' : 'Load older transactions'}
+              </button>
             </div>
           )}
         </div>
@@ -281,6 +328,19 @@ export function HistoryView({
                   </p>
                 </div>
               ))}
+            </div>
+          )}
+
+          {hasMorePayments && onLoadMorePayments && (
+            <div className="pt-1 flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMorePayments}
+                onClick={onLoadMorePayments}
+                className="min-h-[40px] px-5 rounded-xl border border-[#D8CEBE] bg-white text-xs sm:text-sm font-semibold text-[#1B4332] hover:bg-[#F2ECE1] disabled:opacity-50 transition-colors"
+              >
+                {loadingMorePayments ? 'Loading…' : 'Load older payments'}
+              </button>
             </div>
           )}
         </div>

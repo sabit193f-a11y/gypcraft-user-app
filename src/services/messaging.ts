@@ -17,10 +17,21 @@ async function getFcmServiceWorker(): Promise<ServiceWorkerRegistration> {
     if (installing) {
       await new Promise<void>((resolve, reject) => {
         if (installing.state === 'activated') return resolve();
-        installing.addEventListener('statechange', () => {
-          if (installing.state === 'activated') resolve();
-          if (installing.state === 'redundant') reject(new Error('Notification service worker could not start.'));
-        });
+        const timer = window.setTimeout(() => {
+          reject(new Error('Notification service worker timed out while starting.'));
+        }, 12000);
+        const onStateChange = () => {
+          if (installing.state === 'activated') {
+            window.clearTimeout(timer);
+            installing.removeEventListener('statechange', onStateChange);
+            resolve();
+          } else if (installing.state === 'redundant') {
+            window.clearTimeout(timer);
+            installing.removeEventListener('statechange', onStateChange);
+            reject(new Error('Notification service worker could not start.'));
+          }
+        };
+        installing.addEventListener('statechange', onStateChange);
       });
     }
   }
@@ -99,13 +110,25 @@ export async function requestBrowserNotificationPermission(): Promise<{
   }
 }
 
+export type OwnerPushEventType = 'registration' | 'sale' | 'correction' | 'restock';
+
+const sentOwnerEvents = new Set<string>();
+
 export async function sendOwnerPushEvent(
-  eventType: 'registration' | 'correction' | 'restock',
+  eventType: OwnerPushEventType,
   eventId: string
-): Promise<void> {
+): Promise<{ sent: boolean; status?: number }> {
+  const dedupeKey = `${eventType}:${eventId}`;
+  if (!eventId || sentOwnerEvents.has(dedupeKey)) {
+    return { sent: false };
+  }
+  sentOwnerEvents.add(dedupeKey);
   try {
     const user = auth.currentUser;
-    if (!user) return;
+    if (!user) {
+      sentOwnerEvents.delete(dedupeKey);
+      return { sent: false };
+    }
     const idToken = await user.getIdToken();
     const response = await fetch(PUSH_WORKER_URL + '/owner/notify-admin', {
       method: 'POST',
@@ -116,9 +139,14 @@ export async function sendOwnerPushEvent(
       body: JSON.stringify({ eventType, eventId }),
     });
     if (!response.ok) {
+      sentOwnerEvents.delete(dedupeKey);
       console.warn('Admin push notification was not delivered:', response.status, (await response.text()).slice(0, 250));
+      return { sent: false, status: response.status };
     }
+    return { sent: true, status: response.status };
   } catch (error) {
+    sentOwnerEvents.delete(dedupeKey);
     console.warn('Admin push request failed; the store action remains saved.', error);
+    return { sent: false };
   }
 }

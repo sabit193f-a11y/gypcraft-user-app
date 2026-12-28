@@ -4,6 +4,8 @@ import {
   ArrowUpRight,
   ChevronRight,
   Package,
+  RotateCcw,
+  Scale,
   ShoppingBag,
   Truck,
   Wallet,
@@ -179,7 +181,7 @@ export function DashboardView({
             {store.totalStock.toLocaleString('en-IN')}
           </p>
           <p className="text-[10.5px] sm:text-xs text-[#5A665F] tabular-nums truncate">
-            {store.totalSupplied} supplied total
+            {store.totalSupplied.toLocaleString('en-IN')} supplied total
           </p>
         </div>
 
@@ -237,7 +239,7 @@ export function DashboardView({
               onClick={onGoProducts}
               className="inline-flex items-center gap-1 text-xs font-semibold text-[#1B4332] hover:underline whitespace-nowrap min-h-[32px] sm:min-h-[36px]"
             >
-              All 11
+              All {products.length}
               <span className="hidden sm:inline"> products</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
@@ -351,13 +353,19 @@ export function DashboardView({
                       ? `−${formatBDT(tx.totalAmount)}`
                       : tx.type === 'supply'
                         ? `+${tx.quantity} units`
-                        : formatBDT(tx.totalAmount);
+                        : tx.type === 'correction' || tx.type === 'due_adjustment'
+                          ? tx.dueDelta < 0
+                            ? `−${formatBDT(Math.abs(tx.dueDelta))}`
+                            : tx.dueDelta > 0
+                              ? `+${formatBDT(tx.dueDelta)}`
+                              : formatBDT(tx.totalAmount)
+                          : formatBDT(tx.totalAmount);
 
                 return (
                   <div key={tx.id} className="py-2 sm:py-3 flex items-center gap-2.5 sm:gap-3">
                     <span
                       className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 ${
-                        tx.type === 'payment'
+                        tx.type === 'payment' || tx.type === 'correction'
                           ? 'bg-[#E8F0EC] text-[#1B4332]'
                           : tx.type === 'supply'
                             ? 'bg-[#F7F1E3] text-[#7F5D1D]'
@@ -366,7 +374,11 @@ export function DashboardView({
                               : 'bg-[#F2ECE1] text-[#1A241E]'
                       }`}
                     >
-                      {isCredit ? (
+                      {tx.type === 'correction' ? (
+                        <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                      ) : tx.type === 'due_adjustment' ? (
+                        <Scale className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                      ) : isCredit ? (
                         <ArrowDownLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       ) : (
                         <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -385,9 +397,9 @@ export function DashboardView({
                     </div>
                     <p
                       className={`font-mono text-xs sm:text-sm font-semibold tabular-nums shrink-0 ${
-                        tx.type === 'payment'
+                        tx.type === 'payment' || ((tx.type === 'correction' || tx.type === 'due_adjustment') && tx.dueDelta < 0)
                           ? 'text-[#1B4332]'
-                          : tx.type === 'damage'
+                          : tx.type === 'damage' || ((tx.type === 'correction' || tx.type === 'due_adjustment') && tx.dueDelta > 0)
                             ? 'text-[#8B2E1E]'
                             : 'text-[#1A241E]'
                       }`}

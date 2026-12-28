@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildCorrectionRequestId,
   buildWhatsappOrderMessage,
   buildWhatsappUrl,
   calculateDamageImpact,
@@ -10,6 +11,9 @@ import {
   formatBDT,
   getBestSellingProducts,
   isValidPin,
+  mergeActiveCatalog,
+  mergeByIdDesc,
+  parseStrictWholeNumber,
   sanitizeWhatsappNumber,
   validateRegistrationFields,
 } from './ledger';
@@ -18,6 +22,7 @@ import {
   GYPCRAFT_WHATSAPP_DISPLAY,
   GYPCRAFT_WHATSAPP_NUMBER,
 } from '../constants/catalog';
+import { createInitialDemoState } from '../services/demoData';
 import type { ProductWithStock, StoreTransaction } from '../types/models';
 
 test('catalog contains exactly 11 GypCraft products with verified local paths and prices', () => {
@@ -246,5 +251,88 @@ test('PIN, currency formatting, and registration validations', () => {
       password: '123',
     }),
     null
+  );
+});
+
+test('parseStrictWholeNumber rejects decimals, negatives, and malformed strings', () => {
+  assert.deepEqual(parseStrictWholeNumber('5'), { valid: true, value: 5 });
+  assert.deepEqual(parseStrictWholeNumber('0'), { valid: true, value: 0 });
+  assert.deepEqual(parseStrictWholeNumber(' 12 '), { valid: true, value: 12 });
+  assert.equal(parseStrictWholeNumber('2.5').valid, false);
+  assert.equal(parseStrictWholeNumber('-3').valid, false);
+  assert.equal(parseStrictWholeNumber('2abc').valid, false);
+  assert.equal(parseStrictWholeNumber('1e2').valid, false);
+  assert.equal(parseStrictWholeNumber('').valid, false);
+});
+
+test('mergeByIdDesc deduplicates paginated records and prioritizes live snapshot entries', () => {
+  const older = [
+    { id: 'tx_2', createdAt: new Date('2026-12-20T10:00:00Z'), status: 'pending' },
+    { id: 'tx_1', createdAt: new Date('2026-12-19T10:00:00Z'), status: 'pending' },
+  ];
+  const live = [
+    { id: 'tx_3', createdAt: new Date('2026-12-21T10:00:00Z'), status: 'approved' },
+    { id: 'tx_2', createdAt: new Date('2026-12-20T10:00:00Z'), status: 'approved' },
+  ];
+  const merged = mergeByIdDesc(live, older);
+  assert.deepEqual(
+    merged.map((m) => [m.id, m.status]),
+    [
+      ['tx_3', 'approved'],
+      ['tx_2', 'approved'],
+      ['tx_1', 'pending'],
+    ]
+  );
+});
+
+test('mergeActiveCatalog never resurrects deactivated products when remote catalog is non-empty', () => {
+  const merged = mergeActiveCatalog(GYPCRAFT_CATALOG, [
+    { id: 'flower-vase-type-1', wholesalePrice: 75, availableSupply: 50, active: true },
+    { id: 'jewelry-box', wholesalePrice: 65, availableSupply: 20, active: true },
+  ]);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].id, 'flower-vase-type-1');
+  assert.equal(merged[0].wholesalePrice, 75);
+  assert.equal(merged[1].id, 'jewelry-box');
+  assert.equal(merged[1].wholesalePrice, 65);
+
+  const fallback = mergeActiveCatalog(GYPCRAFT_CATALOG, []);
+  assert.equal(fallback.length, 11);
+});
+
+test('buildCorrectionRequestId enforces Firestore 128-character ID limit', () => {
+  assert.equal(buildCorrectionRequestId('sale_123'), 'cor_sale_123');
+  assert.equal(buildCorrectionRequestId(''), null);
+  assert.equal(buildCorrectionRequestId('a'.repeat(124)), `cor_${'a'.repeat(124)}`);
+  assert.equal(buildCorrectionRequestId('a'.repeat(125)), null);
+});
+
+test('demo snapshot inventory and financial totals are internally consistent', () => {
+  const demo = createInitialDemoState();
+  const priceMap = new Map(GYPCRAFT_CATALOG.map((p) => [p.id, p.wholesalePrice]));
+
+  let supplied = 0;
+  let sold = 0;
+  let damaged = 0;
+  let stock = 0;
+  let salesAmount = 0;
+
+  for (const item of demo.inventory) {
+    assert.equal(item.totalSupplied - item.totalSold - item.totalDamaged, item.currentStock);
+    supplied += item.totalSupplied;
+    sold += item.totalSold;
+    damaged += item.totalDamaged;
+    stock += item.currentStock;
+    salesAmount += item.totalSold * (priceMap.get(item.productId) ?? 0);
+  }
+
+  assert.equal(demo.store.totalSupplied, supplied);
+  assert.equal(demo.store.totalSold, sold);
+  assert.equal(demo.store.totalDamaged, damaged);
+  assert.equal(demo.store.totalStock, stock);
+  assert.equal(demo.store.totalSalesAmount, salesAmount);
+  assert.equal(
+    demo.store.totalSalesAmount - demo.store.totalPaymentsReceived,
+    demo.store.outstandingDue
   );
 });

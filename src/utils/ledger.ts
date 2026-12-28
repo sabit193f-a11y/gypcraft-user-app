@@ -275,6 +275,73 @@ export function generateIdempotencyKey(prefix: string): string {
   return `${prefix}_${Date.now()}_${rand}`;
 }
 
+export function parseStrictWholeNumber(raw: string): { valid: boolean; value: number } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { valid: false, value: 0 };
+  if (!/^\d+$/.test(trimmed)) return { valid: false, value: 0 };
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) return { valid: false, value: 0 };
+  return { valid: true, value: parsed };
+}
+
+export function mergeByIdDesc<T extends { id: string; createdAt: Date }>(
+  liveItems: T[],
+  olderItems: T[]
+): T[] {
+  const byId = new Map<string, T>();
+  for (const item of olderItems) {
+    byId.set(item.id, item);
+  }
+  // Live snapshot entries always win so status updates overwrite stale cached pages.
+  for (const item of liveItems) {
+    byId.set(item.id, item);
+  }
+  return Array.from(byId.values()).sort((a, b) => {
+    const tA = a.createdAt instanceof Date ? a.createdAt.getTime() : new Date(a.createdAt).getTime();
+    const tB = b.createdAt instanceof Date ? b.createdAt.getTime() : new Date(b.createdAt).getTime();
+    return tB - tA;
+  });
+}
+
+export function buildCorrectionRequestId(txId: string): string | null {
+  const trimmed = txId.trim();
+  if (!trimmed) return null;
+  const requestId = `cor_${trimmed}`;
+  if (requestId.length > 128) return null;
+  return requestId;
+}
+
+export interface RemoteCatalogDoc {
+  id: string;
+  wholesalePrice?: unknown;
+  availableSupply?: unknown;
+  active?: unknown;
+  updatedAt?: Date | null;
+}
+
+export function mergeActiveCatalog<
+  T extends { id: string; wholesalePrice: number; availableSupply: number; active: boolean; sortOrder: number; updatedAt?: Date | null }
+>(baseCatalog: readonly T[], remoteActiveDocs: RemoteCatalogDoc[]): T[] {
+  if (remoteActiveDocs.length === 0) {
+    return [...baseCatalog];
+  }
+  const baseById = new Map(baseCatalog.map((item) => [item.id, item]));
+  const activeProducts: T[] = [];
+  for (const remote of remoteActiveDocs) {
+    if (remote.active === false) continue;
+    const base = baseById.get(remote.id);
+    if (!base) continue;
+    activeProducts.push({
+      ...base,
+      wholesalePrice: Number(remote.wholesalePrice ?? base.wholesalePrice),
+      availableSupply: Number(remote.availableSupply ?? base.availableSupply),
+      active: Boolean(remote.active ?? true),
+      updatedAt: remote.updatedAt ?? null,
+    });
+  }
+  return activeProducts.sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
 export function validateRegistrationFields(input: {
   storeName: string;
   ownerName: string;

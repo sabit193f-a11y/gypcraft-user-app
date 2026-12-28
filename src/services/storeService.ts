@@ -10,10 +10,13 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  startAfter,
   Timestamp,
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
+  type QueryDocumentSnapshot,
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -22,9 +25,11 @@ import {
   GYPCRAFT_WHATSAPP_NUMBER,
 } from '../constants/catalog';
 import {
+  buildCorrectionRequestId,
   calculateDamageImpact,
   calculateSaleImpact,
   generateIdempotencyKey,
+  mergeActiveCatalog,
 } from '../utils/ledger';
 import type {
   CatalogProduct,
@@ -46,7 +51,7 @@ function toDate(value: unknown): Date {
   return new Date();
 }
 
-function mapStoreDoc(data: Record<string, unknown>, fallbackId: string): StoreAccount {
+function mapStoreDoc(data: Record<string, unknown>, fallbackId: string, forceDisabled = false): StoreAccount {
   return {
     storeId: String(data.storeId ?? fallbackId),
     ownerUid: String(data.ownerUid ?? fallbackId),
@@ -67,7 +72,7 @@ function mapStoreDoc(data: Record<string, unknown>, fallbackId: string): StoreAc
     whatsappNumber: String(data.whatsappNumber ?? DEFAULT_GYPCRAFT_WHATSAPP),
     pinHash: String(data.pinHash ?? ''),
     pinEnabled: Boolean(data.pinEnabled ?? false),
-    accountStatus: data.accountStatus === 'disabled' ? 'disabled' : 'active',
+    accountStatus: forceDisabled || data.accountStatus === 'disabled' ? 'disabled' : 'active',
     accountStatusReason: typeof data.accountStatusReason === 'string' ? data.accountStatusReason : '',
     disabledAt: data.disabledAt ? toDate(data.disabledAt) : null,
     fcmToken: typeof data.fcmToken === 'string' ? data.fcmToken : '',
@@ -76,9 +81,14 @@ function mapStoreDoc(data: Record<string, unknown>, fallbackId: string): StoreAc
   };
 }
 
-const pendingInitMap = new Map<string, Promise<StoreAccount>>();
+export interface StoreInitResult {
+  store: StoreAccount;
+  isNew: boolean;
+}
 
-export function trackStoreInit(uid: string, promise: Promise<StoreAccount>): Promise<StoreAccount> {
+const pendingInitMap = new Map<string, Promise<StoreInitResult>>();
+
+export function trackStoreInit(uid: string, promise: Promise<StoreInitResult>): Promise<StoreInitResult> {
   pendingInitMap.set(uid, promise);
   promise.finally(() => {
     if (pendingInitMap.get(uid) === promise) {
@@ -88,7 +98,7 @@ export function trackStoreInit(uid: string, promise: Promise<StoreAccount>): Pro
   return promise;
 }
 
-export function getPendingStoreInit(uid: string): Promise<StoreAccount> | undefined {
+export function getPendingStoreInit(uid: string): Promise<StoreInitResult> | undefined {
   return pendingInitMap.get(uid);
 }
 
@@ -99,13 +109,15 @@ export async function initializeNewStoreAccount(params: {
   email: string;
   phone: string;
   address: string;
-}): Promise<StoreAccount> {
+}): Promise<StoreInitResult> {
   const storeRef = doc(db, 'stores', params.uid);
   const path = `stores/${params.uid}`;
 
   try {
     const archived = await getDoc(doc(db, 'archivedStores', params.uid));
-    if (archived.exists()) return mapStoreDoc(archived.data(), params.uid);
+    if (archived.exists()) {
+      return { store: mapStoreDoc(archived.data(), params.uid, true), isNew: false };
+    }
 
     const existing = await getDoc(storeRef);
     if (existing.exists()) {
@@ -113,7 +125,7 @@ export async function initializeNewStoreAccount(params: {
       if (data.ownerUid && data.ownerUid !== params.uid) {
         throw new Error('Missing or insufficient permissions for this store account.');
       }
-      return mapStoreDoc(data, params.uid);
+      return { store: mapStoreDoc(data, params.uid), isNew: false };
     }
 
     const batch = writeBatch(db);
@@ -158,27 +170,30 @@ export async function initializeNewStoreAccount(params: {
     await batch.commit();
 
     return {
-      storeId: params.uid,
-      ownerUid: params.uid,
-      storeName: params.storeName.trim(),
-      ownerName: params.ownerName.trim(),
-      email: params.email.trim(),
-      phone: params.phone.trim(),
-      address: params.address.trim(),
-      paymentArrangement: 'pay_after_sale',
-      outstandingDue: 0,
-      advanceBalance: 0,
-      totalStock: 0,
-      totalSupplied: 0,
-      totalSold: 0,
-      totalDamaged: 0,
-      totalSalesAmount: 0,
-      totalPaymentsReceived: 0,
-      whatsappNumber: DEFAULT_GYPCRAFT_WHATSAPP,
-      pinHash: '',
-      pinEnabled: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      isNew: true,
+      store: {
+        storeId: params.uid,
+        ownerUid: params.uid,
+        storeName: params.storeName.trim(),
+        ownerName: params.ownerName.trim(),
+        email: params.email.trim(),
+        phone: params.phone.trim(),
+        address: params.address.trim(),
+        paymentArrangement: 'pay_after_sale',
+        outstandingDue: 0,
+        advanceBalance: 0,
+        totalStock: 0,
+        totalSupplied: 0,
+        totalSold: 0,
+        totalDamaged: 0,
+        totalSalesAmount: 0,
+        totalPaymentsReceived: 0,
+        whatsappNumber: DEFAULT_GYPCRAFT_WHATSAPP,
+        pinHash: '',
+        pinEnabled: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -191,7 +206,7 @@ export async function fetchStoreAccount(uid: string): Promise<StoreAccount | nul
     const snap = await getDoc(doc(db, 'stores', uid));
     if (!snap.exists()) {
       const archived = await getDoc(doc(db, 'archivedStores', uid));
-      return archived.exists() ? mapStoreDoc(archived.data(), uid) : null;
+      return archived.exists() ? mapStoreDoc(archived.data(), uid, true) : null;
     }
     const data = snap.data();
     if (data.ownerUid && data.ownerUid !== uid) {
@@ -210,21 +225,17 @@ export async function fetchCatalogWithFallback(): Promise<CatalogProduct[]> {
     if (snap.empty) {
       return [...GYPCRAFT_CATALOG];
     }
-    const remoteMap = new Map<string, CatalogProduct>();
-    snap.forEach((docSnap) => {
+    const remoteDocs = snap.docs.map((docSnap) => {
       const d = docSnap.data();
-      const base = GYPCRAFT_CATALOG.find((p) => p.id === docSnap.id);
-      if (base) {
-        remoteMap.set(docSnap.id, {
-          ...base,
-          wholesalePrice: Number(d.wholesalePrice ?? base.wholesalePrice),
-          availableSupply: Number(d.availableSupply ?? base.availableSupply),
-          active: Boolean(d.active ?? true),
-          updatedAt: d.updatedAt ? toDate(d.updatedAt) : null,
-        });
-      }
+      return {
+        id: docSnap.id,
+        wholesalePrice: d.wholesalePrice,
+        availableSupply: d.availableSupply,
+        active: d.active,
+        updatedAt: d.updatedAt ? toDate(d.updatedAt) : null,
+      };
     });
-    return GYPCRAFT_CATALOG.map((base) => remoteMap.get(base.id) ?? base);
+    return mergeActiveCatalog(GYPCRAFT_CATALOG, remoteDocs);
   } catch {
     return [...GYPCRAFT_CATALOG];
   }
@@ -234,16 +245,108 @@ export async function fetchGlobalWhatsappNumber(): Promise<string> {
   return GYPCRAFT_WHATSAPP_NUMBER;
 }
 
+export type FirestoreCursor = QueryDocumentSnapshot<DocumentData>;
+
+export interface PageMeta {
+  hasMore: boolean;
+  cursor: FirestoreCursor | null;
+}
+
+export const INITIAL_TX_LIMIT = 120;
+export const INITIAL_PAYMENTS_LIMIT = 50;
+export const INITIAL_NOTIFS_LIMIT = 50;
+export const INITIAL_CORRECTIONS_LIMIT = 100;
+
+function mapTransactionDoc(d: QueryDocumentSnapshot<DocumentData>, storeId: string): StoreTransaction {
+  const data = d.data();
+  return {
+    id: String(data.id ?? d.id),
+    storeId: String(data.storeId ?? storeId),
+    type: data.type as StoreTransaction['type'],
+    productId: String(data.productId ?? ''),
+    productName: String(data.productName ?? ''),
+    quantity: Number(data.quantity ?? 0),
+    unitPrice: Number(data.unitPrice ?? 0),
+    totalAmount: Number(data.totalAmount ?? 0),
+    dueDelta: Number(data.dueDelta ?? 0),
+    advanceUsed: Number(data.advanceUsed ?? 0),
+    paymentArrangement: (data.paymentArrangement as PaymentArrangement) ?? 'pay_after_sale',
+    note: String(data.note ?? ''),
+    createdBy: String(data.createdBy ?? ''),
+    createdAt: toDate(data.createdAt),
+  };
+}
+
+function mapPaymentDoc(d: QueryDocumentSnapshot<DocumentData>, storeId: string): StorePayment {
+  const data = d.data();
+  return {
+    id: String(data.id ?? d.id),
+    storeId: String(data.storeId ?? storeId),
+    amount: Number(data.amount ?? 0),
+    previousDue: Number(data.previousDue ?? 0),
+    remainingDue: Number(data.remainingDue ?? 0),
+    method: String(data.method ?? ''),
+    reference: String(data.reference ?? ''),
+    note: String(data.note ?? ''),
+    confirmedBy: String(data.confirmedBy ?? ''),
+    createdAt: toDate(data.createdAt),
+  };
+}
+
+function mapNotificationDoc(d: QueryDocumentSnapshot<DocumentData>, storeId: string): StoreNotification {
+  const data = d.data();
+  return {
+    id: String(data.id ?? d.id),
+    storeId: String(data.storeId ?? storeId),
+    category: (data.category as StoreNotification['category']) ?? 'announcement',
+    title: String(data.title ?? ''),
+    body: String(data.body ?? ''),
+    read: Boolean(data.read ?? false),
+    createdAt: toDate(data.createdAt),
+  };
+}
+
+function mapCorrectionRequestDoc(d: QueryDocumentSnapshot<DocumentData>, storeId: string): CorrectionRequest {
+  const data = d.data();
+  return {
+    id: d.id,
+    storeId: String(data.storeId ?? storeId),
+    storeName: String(data.storeName ?? ''),
+    transactionId: String(data.transactionId ?? ''),
+    transactionType:
+      data.transactionType === 'damage'
+        ? ('damage' as const)
+        : data.transactionType === 'supply'
+          ? ('supply' as const)
+          : data.transactionType === 'payment'
+            ? ('payment' as const)
+            : ('sale' as const),
+    productId: String(data.productId ?? ''),
+    productName: String(data.productName ?? ''),
+    quantity: Number(data.quantity ?? 0),
+    totalAmount: Number(data.totalAmount ?? 0),
+    dueDelta: Number(data.dueDelta ?? 0),
+    advanceUsed: Number(data.advanceUsed ?? 0),
+    reason: String(data.reason ?? ''),
+    status: (data.status as CorrectionRequest['status']) ?? 'pending',
+    createdAt: toDate(data.createdAt),
+    reviewedAt: data.reviewedAt ? toDate(data.reviewedAt) : null,
+    reviewedBy: String(data.reviewedBy ?? ''),
+    reviewNote: String(data.reviewNote ?? ''),
+    correctionTransactionId: String(data.correctionTransactionId ?? ''),
+  };
+}
+
 export function subscribeStoreData(
   storeId: string,
   callbacks: {
     onStore: (store: StoreAccount | null) => void;
     onInventory: (items: StoreInventoryItem[]) => void;
-    onTransactions: (items: StoreTransaction[]) => void;
-    onPayments: (items: StorePayment[]) => void;
-    onNotifications: (items: StoreNotification[]) => void;
+    onTransactions: (items: StoreTransaction[], meta: PageMeta) => void;
+    onPayments: (items: StorePayment[], meta: PageMeta) => void;
+    onNotifications: (items: StoreNotification[], meta: PageMeta) => void;
     onOrders: (items: RestockOrder[]) => void;
-    onCorrectionRequests: (items: CorrectionRequest[]) => void;
+    onCorrectionRequests: (items: CorrectionRequest[], meta: PageMeta) => void;
   }
 ): () => void {
   const unsubs: Unsubscribe[] = [];
@@ -263,7 +366,7 @@ export function subscribeStoreData(
         stopChildListeners();
         try {
           const archived = await getDoc(doc(db, 'archivedStores', storeId));
-          const archivedStore = archived.exists() ? mapStoreDoc(archived.data(), storeId) : null;
+          const archivedStore = archived.exists() ? mapStoreDoc(archived.data(), storeId, true) : null;
           callbacks.onStore(archivedStore);
         } catch (err) {
           handleFirestoreError(err, OperationType.GET, `archivedStores/${storeId}`);
@@ -274,15 +377,16 @@ export function subscribeStoreData(
   );
 
   let childUnsubs: Unsubscribe[] = [];
+  const emptyPage: PageMeta = { hasMore: false, cursor: null };
   const stopChildListeners = () => {
     childUnsubs.forEach((unsubscribe) => unsubscribe());
     childUnsubs = [];
     callbacks.onInventory([]);
-    callbacks.onTransactions([]);
-    callbacks.onPayments([]);
-    callbacks.onNotifications([]);
+    callbacks.onTransactions([], emptyPage);
+    callbacks.onPayments([], emptyPage);
+    callbacks.onNotifications([], emptyPage);
     callbacks.onOrders([]);
-    callbacks.onCorrectionRequests([]);
+    callbacks.onCorrectionRequests([], emptyPage);
   };
   const startChildListeners = () => {
     if (childUnsubs.length > 0) return;
@@ -308,7 +412,7 @@ export function subscribeStoreData(
         (err) => handleFirestoreError(err, OperationType.LIST, invPath)
       )
     );
-  
+
     const txPath = `stores/${storeId}/transactions`;
     childUnsubs.push(
       onSnapshot(
@@ -316,34 +420,19 @@ export function subscribeStoreData(
           collection(db, txPath),
           where('storeId', '==', storeId),
           orderBy('createdAt', 'desc'),
-          limit(120)
+          limit(INITIAL_TX_LIMIT)
         ),
         (snap) => {
-          const items: StoreTransaction[] = snap.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: String(data.id ?? d.id),
-              storeId: String(data.storeId ?? storeId),
-              type: data.type as StoreTransaction['type'],
-              productId: String(data.productId ?? ''),
-              productName: String(data.productName ?? ''),
-              quantity: Number(data.quantity ?? 0),
-              unitPrice: Number(data.unitPrice ?? 0),
-              totalAmount: Number(data.totalAmount ?? 0),
-              dueDelta: Number(data.dueDelta ?? 0),
-              advanceUsed: Number(data.advanceUsed ?? 0),
-              paymentArrangement: (data.paymentArrangement as PaymentArrangement) ?? 'pay_after_sale',
-              note: String(data.note ?? ''),
-              createdBy: String(data.createdBy ?? ''),
-              createdAt: toDate(data.createdAt),
-            };
+          const items = snap.docs.map((d) => mapTransactionDoc(d, storeId));
+          callbacks.onTransactions(items, {
+            hasMore: snap.docs.length >= INITIAL_TX_LIMIT,
+            cursor: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
           });
-          callbacks.onTransactions(items);
         },
         (err) => handleFirestoreError(err, OperationType.LIST, txPath)
       )
     );
-  
+
     const payPath = `stores/${storeId}/payments`;
     childUnsubs.push(
       onSnapshot(
@@ -351,30 +440,19 @@ export function subscribeStoreData(
           collection(db, payPath),
           where('storeId', '==', storeId),
           orderBy('createdAt', 'desc'),
-          limit(50)
+          limit(INITIAL_PAYMENTS_LIMIT)
         ),
         (snap) => {
-          const items: StorePayment[] = snap.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: String(data.id ?? d.id),
-              storeId: String(data.storeId ?? storeId),
-              amount: Number(data.amount ?? 0),
-              previousDue: Number(data.previousDue ?? 0),
-              remainingDue: Number(data.remainingDue ?? 0),
-              method: String(data.method ?? ''),
-              reference: String(data.reference ?? ''),
-              note: String(data.note ?? ''),
-              confirmedBy: String(data.confirmedBy ?? ''),
-              createdAt: toDate(data.createdAt),
-            };
+          const items = snap.docs.map((d) => mapPaymentDoc(d, storeId));
+          callbacks.onPayments(items, {
+            hasMore: snap.docs.length >= INITIAL_PAYMENTS_LIMIT,
+            cursor: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
           });
-          callbacks.onPayments(items);
         },
         (err) => handleFirestoreError(err, OperationType.LIST, payPath)
       )
     );
-  
+
     const notifPath = `stores/${storeId}/notifications`;
     childUnsubs.push(
       onSnapshot(
@@ -382,54 +460,35 @@ export function subscribeStoreData(
           collection(db, notifPath),
           where('storeId', '==', storeId),
           orderBy('createdAt', 'desc'),
-          limit(50)
+          limit(INITIAL_NOTIFS_LIMIT)
         ),
         (snap) => {
-          const items: StoreNotification[] = snap.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: String(data.id ?? d.id),
-              storeId: String(data.storeId ?? storeId),
-              category: (data.category as StoreNotification['category']) ?? 'announcement',
-              title: String(data.title ?? ''),
-              body: String(data.body ?? ''),
-              read: Boolean(data.read ?? false),
-              createdAt: toDate(data.createdAt),
-            };
+          const items = snap.docs.map((d) => mapNotificationDoc(d, storeId));
+          callbacks.onNotifications(items, {
+            hasMore: snap.docs.length >= INITIAL_NOTIFS_LIMIT,
+            cursor: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
           });
-          callbacks.onNotifications(items);
         },
         (err) => handleFirestoreError(err, OperationType.LIST, notifPath)
       )
     );
-  
+
     const correctionPath = `stores/${storeId}/correctionRequests`;
     childUnsubs.push(
       onSnapshot(
-        query(collection(db, correctionPath), where('storeId', '==', storeId), orderBy('createdAt', 'desc'), limit(100)),
-        (snap) => callbacks.onCorrectionRequests(snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            storeId: String(data.storeId ?? storeId),
-            storeName: String(data.storeName ?? ''),
-            transactionId: String(data.transactionId ?? ''),
-            transactionType: data.transactionType === 'damage' ? 'damage' as const : data.transactionType === 'supply' ? 'supply' as const : data.transactionType === 'payment' ? 'payment' as const : 'sale' as const,
-            productId: String(data.productId ?? ''),
-            productName: String(data.productName ?? ''),
-            quantity: Number(data.quantity ?? 0),
-            totalAmount: Number(data.totalAmount ?? 0),
-            dueDelta: Number(data.dueDelta ?? 0),
-            advanceUsed: Number(data.advanceUsed ?? 0),
-            reason: String(data.reason ?? ''),
-            status: (data.status as CorrectionRequest['status']) ?? 'pending',
-            createdAt: toDate(data.createdAt),
-            reviewedAt: data.reviewedAt ? toDate(data.reviewedAt) : null,
-            reviewedBy: String(data.reviewedBy ?? ''),
-            reviewNote: String(data.reviewNote ?? ''),
-            correctionTransactionId: String(data.correctionTransactionId ?? ''),
-          };
-        })),
+        query(
+          collection(db, correctionPath),
+          where('storeId', '==', storeId),
+          orderBy('createdAt', 'desc'),
+          limit(INITIAL_CORRECTIONS_LIMIT)
+        ),
+        (snap) => {
+          const items = snap.docs.map((d) => mapCorrectionRequestDoc(d, storeId));
+          callbacks.onCorrectionRequests(items, {
+            hasMore: snap.docs.length >= INITIAL_CORRECTIONS_LIMIT,
+            cursor: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+          });
+        },
         (err) => handleFirestoreError(err, OperationType.LIST, correctionPath)
       )
     );
@@ -471,17 +530,134 @@ export function subscribeStoreData(
   };
 }
 
+export async function fetchMoreTransactions(
+  storeId: string,
+  cursor: FirestoreCursor,
+  pageSize = 100
+): Promise<{ items: StoreTransaction[]; meta: PageMeta }> {
+  const path = `stores/${storeId}/transactions`;
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, path),
+        where('storeId', '==', storeId),
+        orderBy('createdAt', 'desc'),
+        startAfter(cursor),
+        limit(pageSize)
+      )
+    );
+    const items = snap.docs.map((d) => mapTransactionDoc(d, storeId));
+    return {
+      items,
+      meta: {
+        hasMore: snap.docs.length >= pageSize,
+        cursor: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      },
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function fetchMorePayments(
+  storeId: string,
+  cursor: FirestoreCursor,
+  pageSize = 50
+): Promise<{ items: StorePayment[]; meta: PageMeta }> {
+  const path = `stores/${storeId}/payments`;
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, path),
+        where('storeId', '==', storeId),
+        orderBy('createdAt', 'desc'),
+        startAfter(cursor),
+        limit(pageSize)
+      )
+    );
+    const items = snap.docs.map((d) => mapPaymentDoc(d, storeId));
+    return {
+      items,
+      meta: {
+        hasMore: snap.docs.length >= pageSize,
+        cursor: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      },
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function fetchMoreNotifications(
+  storeId: string,
+  cursor: FirestoreCursor,
+  pageSize = 50
+): Promise<{ items: StoreNotification[]; meta: PageMeta }> {
+  const path = `stores/${storeId}/notifications`;
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, path),
+        where('storeId', '==', storeId),
+        orderBy('createdAt', 'desc'),
+        startAfter(cursor),
+        limit(pageSize)
+      )
+    );
+    const items = snap.docs.map((d) => mapNotificationDoc(d, storeId));
+    return {
+      items,
+      meta: {
+        hasMore: snap.docs.length >= pageSize,
+        cursor: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      },
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function fetchMoreCorrectionRequests(
+  storeId: string,
+  cursor: FirestoreCursor,
+  pageSize = 50
+): Promise<{ items: CorrectionRequest[]; meta: PageMeta }> {
+  const path = `stores/${storeId}/correctionRequests`;
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, path),
+        where('storeId', '==', storeId),
+        orderBy('createdAt', 'desc'),
+        startAfter(cursor),
+        limit(pageSize)
+      )
+    );
+    const items = snap.docs.map((d) => mapCorrectionRequestDoc(d, storeId));
+    return {
+      items,
+      meta: {
+        hasMore: snap.docs.length >= pageSize,
+        cursor: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      },
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
 export async function createCorrectionRequest(params: {
   storeId: string;
   storeName: string;
   transaction: StoreTransaction;
   reason: string;
-}): Promise<void> {
+}): Promise<string> {
   const tx = params.transaction;
   const reason = params.reason.trim().slice(0, 500);
   if (!['sale', 'damage', 'supply', 'payment'].includes(tx.type)) throw new Error('This transaction type cannot be requested for correction.');
   if (reason.length < 5) throw new Error('Please explain the mistake (at least 5 characters).');
-  const requestId = `cor_${tx.id}`;
+  const requestId = buildCorrectionRequestId(tx.id);
+  if (!requestId) throw new Error('This transaction ID cannot be requested for correction.');
   const requestRef = doc(db, 'stores', params.storeId, 'correctionRequests', requestId);
   const transactionRef = doc(db, 'stores', params.storeId, 'transactions', tx.id);
   try {
@@ -510,6 +686,7 @@ export async function createCorrectionRequest(params: {
         createdAt: serverTimestamp(),
       });
     });
+    return requestId;
   } catch (err) {
     if (err instanceof Error && (err.message.includes('already exists') || err.message.includes('not found') || err.message.includes('cannot be corrected') || err.message.includes('Only sale') || err.message.includes('Please explain'))) throw err;
     handleFirestoreError(err, OperationType.CREATE, `stores/${params.storeId}/correctionRequests/${requestId}`);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Loader2,
@@ -47,8 +47,26 @@ export function ProfileView({
   const [ownerName, setOwnerName] = useState(store.ownerName);
   const [phone, setPhone] = useState(store.phone);
   const [address, setAddress] = useState(store.address);
+  const [profileDirty, setProfileDirty] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
+
+  useEffect(() => {
+    setStoreName(store.storeName);
+    setOwnerName(store.ownerName);
+    setPhone(store.phone);
+    setAddress(store.address);
+    setProfileDirty(false);
+  }, [store.storeId]);
+
+  useEffect(() => {
+    if (!profileDirty) {
+      setStoreName(store.storeName);
+      setOwnerName(store.ownerName);
+      setPhone(store.phone);
+      setAddress(store.address);
+    }
+  }, [store.storeName, store.ownerName, store.phone, store.address, profileDirty]);
 
   // PIN form state
   const [newPin, setNewPin] = useState('');
@@ -85,6 +103,7 @@ export function ProfileView({
         phone: phone.trim(),
         address: address.trim(),
       });
+      setProfileDirty(false);
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : 'Unable to save profile.');
     } finally {
@@ -130,7 +149,6 @@ export function ProfileView({
 
   return (
     <div className="space-y-3 sm:space-y-6 max-w-3xl">
-      <LanguageSelector />
       <div className="flex items-center gap-3 sm:gap-4">
         <StoreInitial storeName={store.storeName} size="md" />
         <div className="min-w-0">
@@ -185,7 +203,7 @@ export function ProfileView({
                 type="text"
                 maxLength={100}
                 value={storeName}
-                onChange={(e) => setStoreName(e.target.value)}
+                onChange={(e) => { setStoreName(e.target.value); setProfileDirty(true); }}
                 className="w-full min-h-[40px] sm:min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 sm:px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25"
               />
             </div>
@@ -199,7 +217,7 @@ export function ProfileView({
                 type="text"
                 maxLength={100}
                 value={ownerName}
-                onChange={(e) => setOwnerName(e.target.value)}
+                onChange={(e) => { setOwnerName(e.target.value); setProfileDirty(true); }}
                 className="w-full min-h-[40px] sm:min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 sm:px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25"
               />
             </div>
@@ -213,7 +231,7 @@ export function ProfileView({
                 type="tel"
                 maxLength={24}
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => { setPhone(e.target.value); setProfileDirty(true); }}
                 className="w-full min-h-[40px] sm:min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 sm:px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25"
               />
             </div>
@@ -238,7 +256,7 @@ export function ProfileView({
               type="text"
               maxLength={250}
               value={address}
-              onChange={(e) => setAddress(e.target.value)}
+              onChange={(e) => { setAddress(e.target.value); setProfileDirty(true); }}
               className="w-full min-h-[40px] sm:min-h-[44px] rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 sm:px-3.5 text-sm text-[#1A241E] focus:outline-none focus:ring-2 focus:ring-[#1B4332]/25"
             />
           </div>
@@ -339,6 +357,9 @@ export function ProfileView({
           </div>
         </form>
       </section>
+
+      {/* Language Preference */}
+      <LanguageSelector />
 
       {/* Install & Account Actions */}
       <section className="bg-white border border-[#E5DDD0] rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-2.5 sm:space-y-3">

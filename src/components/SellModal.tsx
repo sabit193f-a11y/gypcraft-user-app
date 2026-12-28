@@ -2,7 +2,12 @@ import React, { useMemo, useState } from 'react';
 import { AlertCircle, Loader2, Minus, Plus, X } from 'lucide-react';
 import { PAYMENT_ARRANGEMENT_LABELS } from '../constants/catalog';
 import type { ProductWithStock, StoreAccount } from '../types/models';
-import { calculateSaleImpact, formatBDT, generateIdempotencyKey } from '../utils/ledger';
+import {
+  calculateSaleImpact,
+  formatBDT,
+  generateIdempotencyKey,
+  parseStrictWholeNumber,
+} from '../utils/ledger';
 import { ProductImage } from './ProductImage';
 
 interface SellModalProps {
@@ -36,8 +41,8 @@ export function SellModal({
   const [idempotencyKey] = useState(() => generateIdempotencyKey('sale'));
 
   const selected = products.find((p) => p.id === productId) ?? products[0];
-  const parsedQty = parseInt(quantityText, 10);
-  const safeQty = Number.isNaN(parsedQty) ? 0 : parsedQty;
+  const parsed = parseStrictWholeNumber(quantityText);
+  const safeQty = parsed.valid ? parsed.value : 0;
 
   const preview = useMemo(() => {
     if (!selected) return null;
@@ -224,10 +229,15 @@ export function SellModal({
             </div>
           )}
 
-          {(error || (preview && !preview.ok && safeQty > 0)) && (
+          {(error || (quantityText.trim() !== '' && !parsed.valid) || (preview && !preview.ok && safeQty > 0)) && (
             <div role="alert" className="rounded-xl bg-[#FDF2F0] border border-[#F2C7BF] p-2.5 sm:p-3 flex items-start gap-2 text-xs sm:text-sm text-[#7A271A]">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error || preview?.error}</span>
+              <span>
+                {error ||
+                  (!parsed.valid
+                    ? 'Enter a whole number quantity greater than zero.'
+                    : preview?.error)}
+              </span>
             </div>
           )}
 

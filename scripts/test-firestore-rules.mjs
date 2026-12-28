@@ -4,7 +4,7 @@ import {
   assertSucceeds,
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 
 const projectId = 'demo-gypcraft-rules';
 const env = await initializeTestEnvironment({
@@ -72,6 +72,8 @@ try {
   };
   await assertSucceeds(setDoc(doc(adminDb, 'directSales', saleId), saleData));
   await assertSucceeds(getDoc(doc(adminDb, 'directSales', saleId)));
+  await assertSucceeds(getDocs(collection(adminDb, 'directSales')));
+  await assertFails(getDocs(collection(ownerDb, 'directSales')));
   await assertFails(getDoc(doc(ownerDb, 'directSales', saleId)));
   await assertFails(setDoc(doc(ownerDb, 'directSales', 'owner_direct_sale'), {
     ...saleData, id: 'owner_direct_sale', createdBy: ownerUid,

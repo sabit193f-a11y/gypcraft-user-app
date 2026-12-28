@@ -312,7 +312,8 @@ service cloud.firestore {
     // ─── Admin-only Direct Customer Sales ───────────────────────────────────
     // These records are global (not store-scoped) and may only be managed by admins.
     match /directSales/{saleId} {
-      allow get, list: if isAdmin() && isValidId(saleId);
+      allow get: if isAdmin() && isValidId(saleId);
+      allow list: if isAdmin();
       allow create: if isAdmin()
         && isValidId(saleId)
         && isValidDirectSale(incoming(), saleId)

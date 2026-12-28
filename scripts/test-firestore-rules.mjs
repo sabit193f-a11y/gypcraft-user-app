@@ -60,6 +60,34 @@ try {
   }));
 
   const adminDb = env.authenticatedContext(adminUid).firestore();
+
+  // Direct sales are global but strictly admin-only; valid records are immutable.
+  const saleId = 'direct_sale_test_1';
+  const saleData = {
+    id: saleId, productId: 'product_1', productName: 'Test Product',
+    quantity: 2, unitPrice: 50, totalAmount: 100,
+    customerName: 'Test Customer', customerPhone: '01712345678',
+    paymentMethod: 'Cash', note: '', stockDeducted: true,
+    stockDeductedQty: 2, createdBy: adminUid, createdAt: serverTimestamp(),
+  };
+  await assertSucceeds(setDoc(doc(adminDb, 'directSales', saleId), saleData));
+  await assertSucceeds(getDoc(doc(adminDb, 'directSales', saleId)));
+  await assertFails(getDoc(doc(ownerDb, 'directSales', saleId)));
+  await assertFails(setDoc(doc(ownerDb, 'directSales', 'owner_direct_sale'), {
+    ...saleData, id: 'owner_direct_sale', createdBy: ownerUid,
+  }));
+  await assertFails(updateDoc(doc(adminDb, 'directSales', saleId), { note: 'tampered' }));
+  await assertFails(deleteDoc(doc(ownerDb, 'directSales', saleId)));
+  await assertSucceeds(deleteDoc(doc(adminDb, 'directSales', saleId)));
+
+  // Correction notifications must remain mark-as-read compatible for the owner.
+  const correctionNotifId = 'notif_correction_test';
+  await assertSucceeds(setDoc(doc(adminDb, 'stores', storeId, 'notifications', correctionNotifId), {
+    id: correctionNotifId, storeId, category: 'correction',
+    title: 'Correction reviewed', body: 'Your correction request was reviewed.',
+    read: false, createdAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(doc(ownerDb, 'stores', storeId, 'notifications', correctionNotifId), { read: true }));
   await assertSucceeds(updateDoc(doc(adminDb, 'stores', storeId, 'correctionRequests', requestId), {
     status: 'rejected', reviewedAt: serverTimestamp(), reviewedBy: adminUid, reviewNote: 'Reviewed in emulator',
   }));
@@ -68,7 +96,7 @@ try {
     reviewNote: 'Second review', correctionTransactionId: 'correction_tx_2',
   }));
 
-  console.log('PASS: owner request, owner read, owner immutability, cross-store denial, disabled-store denial, admin review, repeat-review denial');
+  console.log('PASS: correction request flow, cross-store and disabled-store denial, admin review, direct-sales admin-only access, correction notification mark-as-read');
 } finally {
   await env.cleanup();
 }

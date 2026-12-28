@@ -77,3 +77,16 @@ export function isQuotaExceededError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error);
   return msg.toLowerCase().includes('quota exceeded');
 }
+
+
+// Separate Firebase project used only for FCM push delivery.
+const pushFirebaseConfig = {
+  apiKey: "AIzaSyDJmL6q4V60P-_0NMk7ojoSZSgnFSfKCE",
+  authDomain: "gypcraft-push.firebaseapp.com",
+  projectId: "gypcraft-push",
+  storageBucket: "gypcraft-push.firebasestorage.app",
+  messagingSenderId: "71353446943",
+  appId: "1:71353446943:web:17b937b6209c89a4e3db2a",
+  measurementId: "G-D5QX6155FB"
+};
+export const pushFirebaseApp = initializeApp(pushFirebaseConfig, 'gypcraft-push');

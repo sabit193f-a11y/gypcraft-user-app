@@ -81,7 +81,7 @@ export function isQuotaExceededError(error: unknown): boolean {
 
 // Separate Firebase project used only for FCM push delivery.
 const pushFirebaseConfig = {
-  apiKey: "AIzaSyDJmL6q4V60P-_0NMk7ojoSZSgnFSfKCE",
+  apiKey: "AIzaSyDJm6L8q4V60P-_0NMk7ojoSZSgnFSfKCE",
   authDomain: "gypcraft-push.firebaseapp.com",
   projectId: "gypcraft-push",
   storageBucket: "gypcraft-push.firebasestorage.app",

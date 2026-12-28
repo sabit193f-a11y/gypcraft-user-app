@@ -2,7 +2,7 @@ importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js
 importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js");
 
 firebase.initializeApp({
-  apiKey: "AIzaSyDJmL6q4V60P-_0NMk7ojoSZSgnFSfKCE",
+  apiKey: "AIzaSyDJm6L8q4V60P-_0NMk7ojoSZSgnFSfKCE",
   authDomain: "gypcraft-push.firebaseapp.com",
   projectId: "gypcraft-push",
   storageBucket: "gypcraft-push.firebasestorage.app",
